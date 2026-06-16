@@ -1,0 +1,13 @@
+{
+  "name": "trakcut-web",
+  "version": "0.2.2",
+  "description": "TrakCut web deployment package.",
+  "private": true,
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

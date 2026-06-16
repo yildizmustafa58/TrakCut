@@ -1,0 +1,769 @@
+const http = require("http");
+const https = require("https");
+const fs = require("fs");
+const path = require("path");
+
+const defaultHost = process.env.HOST || "0.0.0.0";
+const defaultPort = Number(process.env.PORT) || 4173;
+const root = __dirname;
+const maxRemoteBytes = 15 * 1024 * 1024;
+const remoteTimeoutMs = 20000;
+const rebaseUrl = "http://rebase.neb.com/rebase/emboss_e.txt";
+const rebaseType2Url = "http://rebase.neb.com/rebase/type2.txt";
+const rebaseSuppliersUrl = "http://rebase.neb.com/rebase/emboss_s.txt";
+const ncbiRefsnpBaseUrl = "https://api.ncbi.nlm.nih.gov/variation/v0/refsnp/";
+const pubmedSearchBaseUrl = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi";
+const pubmedFetchBaseUrl = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi";
+const bundledEnzymeCachePath = path.join(root, "assets", "rebase-enzymes.json");
+const runtimeCacheDir = process.env.TRAKCUT_CACHE_DIR || path.join(root, ".cache");
+const runtimeEnzymeCachePath = path.join(runtimeCacheDir, "rebase-enzymes.json");
+let enzymeCache = null;
+const ncbiCache = new Map();
+const pubmedCache = new Map();
+
+const mimeTypes = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".svg": "image/svg+xml; charset=utf-8",
+  ".ico": "image/x-icon",
+};
+
+const securityHeaders = {
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "no-referrer",
+  "X-Frame-Options": "DENY",
+  "Cross-Origin-Resource-Policy": "same-origin",
+};
+
+const contentSecurityPolicy = [
+  "default-src 'self'",
+  "base-uri 'none'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+  "object-src 'none'",
+  "script-src 'self'",
+  "style-src 'self'",
+  "img-src 'self' data:",
+  "connect-src 'self' https://rest.ensembl.org",
+].join("; ");
+
+const server = http.createServer((request, response) => {
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    response.writeHead(405, {
+      ...securityHeaders,
+      Allow: "GET, HEAD",
+      "Content-Type": "text/plain; charset=utf-8",
+    });
+    response.end("Method not allowed");
+    return;
+  }
+
+  if (request.url === "/api/rebase/enzymes") {
+    serveRebaseEnzymes(response);
+    return;
+  }
+
+  if (request.url === "/api/rebase/refresh") {
+    serveRebaseRefresh(response);
+    return;
+  }
+
+  if (request.url === "/api/app/update-check") {
+    serveAppUpdateCheck(response);
+    return;
+  }
+
+  if (request.url.startsWith("/api/ncbi/refsnp/")) {
+    serveNcbiRefsnp(request, response);
+    return;
+  }
+
+  if (request.url.startsWith("/api/pubmed/rs/")) {
+    servePubmedRs(request, response);
+    return;
+  }
+
+  let requestPath;
+  try {
+    requestPath = request.url === "/" ? "/index.html" : decodeURIComponent(request.url.split("?")[0]);
+  } catch {
+    response.writeHead(400, {
+      ...securityHeaders,
+      "Content-Type": "text/plain; charset=utf-8",
+    });
+    response.end("Bad request");
+    return;
+  }
+
+  if (!requestPath.startsWith("/")) {
+    response.writeHead(400, {
+      ...securityHeaders,
+      "Content-Type": "text/plain; charset=utf-8",
+    });
+    response.end("Bad request");
+    return;
+  }
+
+  const filePath = path.resolve(root, `.${requestPath}`);
+  const relativePath = path.relative(root, filePath);
+
+  if (relativePath.startsWith("..") || path.isAbsolute(relativePath)) {
+    response.writeHead(403, {
+      ...securityHeaders,
+      "Content-Type": "text/plain; charset=utf-8",
+    });
+    response.end("Forbidden");
+    return;
+  }
+
+  fs.readFile(filePath, (error, data) => {
+    if (error) {
+      response.writeHead(404, {
+        ...securityHeaders,
+        "Content-Type": "text/plain; charset=utf-8",
+      });
+      response.end("Not found");
+      return;
+    }
+
+    const contentType = mimeTypes[path.extname(filePath)] || "text/plain; charset=utf-8";
+    response.writeHead(200, {
+      ...securityHeaders,
+      ...(contentType.startsWith("text/html") ? { "Content-Security-Policy": contentSecurityPolicy } : {}),
+      "Content-Type": contentType,
+      "Cache-Control": "no-store",
+    });
+    response.end(request.method === "HEAD" ? undefined : data);
+  });
+});
+
+async function serveRebaseEnzymes(response) {
+  try {
+    if (!enzymeCache) {
+      enzymeCache = loadCachedEnzymes() || (await fetchAndCacheEnzymes());
+    }
+
+    response.writeHead(200, {
+      ...securityHeaders,
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+    });
+    response.end(JSON.stringify({ source: "REBASE emboss_e.txt", count: enzymeCache.length, enzymes: enzymeCache }));
+  } catch (error) {
+    response.writeHead(502, { ...securityHeaders, "Content-Type": "application/json; charset=utf-8" });
+    response.end(JSON.stringify({ error: error.message }));
+  }
+}
+
+async function serveRebaseRefresh(response) {
+  try {
+    enzymeCache = await fetchAndCacheEnzymes();
+    response.writeHead(200, {
+      ...securityHeaders,
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+    });
+    response.end(JSON.stringify({
+      source: "REBASE live refresh",
+      refreshedAt: new Date().toISOString(),
+      count: enzymeCache.length,
+      enzymes: enzymeCache,
+    }));
+  } catch (error) {
+    response.writeHead(502, { ...securityHeaders, "Content-Type": "application/json; charset=utf-8" });
+    response.end(JSON.stringify({ error: error.message }));
+  }
+}
+
+async function serveAppUpdateCheck(response) {
+  try {
+    const currentVersion = readAppVersion();
+    const manifestUrl = process.env.TRAKCUT_UPDATE_MANIFEST_URL || "";
+    if (!manifestUrl) {
+      response.writeHead(200, {
+        ...securityHeaders,
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store",
+      });
+      response.end(JSON.stringify({
+        configured: false,
+        currentVersion,
+        updateAvailable: false,
+      }));
+      return;
+    }
+
+    const manifest = JSON.parse(await fetchText(manifestUrl));
+    const latestVersion = String(manifest.version || manifest.latestVersion || "");
+    response.writeHead(200, {
+      ...securityHeaders,
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+    });
+    response.end(JSON.stringify({
+      configured: true,
+      currentVersion,
+      latestVersion,
+      updateAvailable: compareVersions(latestVersion, currentVersion) > 0,
+      downloadUrl: manifest.downloadUrl || manifest.url || "",
+      notes: manifest.notes || "",
+    }));
+  } catch (error) {
+    response.writeHead(502, { ...securityHeaders, "Content-Type": "application/json; charset=utf-8" });
+    response.end(JSON.stringify({ error: error.message, currentVersion: readAppVersion() }));
+  }
+}
+
+function readAppVersion() {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).version || "0.0.0";
+  } catch {
+    return "0.0.0";
+  }
+}
+
+function compareVersions(a, b) {
+  const left = String(a || "0").split(/[.-]/).map((part) => Number(part) || 0);
+  const right = String(b || "0").split(/[.-]/).map((part) => Number(part) || 0);
+  const length = Math.max(left.length, right.length);
+  for (let index = 0; index < length; index += 1) {
+    if ((left[index] || 0) > (right[index] || 0)) return 1;
+    if ((left[index] || 0) < (right[index] || 0)) return -1;
+  }
+  return 0;
+}
+
+async function fetchAndCacheEnzymes() {
+  const [enzymeText, type2Text, supplierText] = await Promise.all([
+    fetchText(rebaseUrl),
+    fetchText(rebaseType2Url),
+    fetchText(rebaseSuppliersUrl),
+  ]);
+  const commercialByName = parseType2CommercialAvailability(type2Text);
+  const suppliersByCode = parseSupplierCodes(supplierText);
+  const parsed = parseEmbossEnzymes(enzymeText, commercialByName, suppliersByCode);
+  saveCachedEnzymes(parsed);
+  return parsed;
+}
+
+function loadCachedEnzymes() {
+  for (const filePath of [runtimeEnzymeCachePath, bundledEnzymeCachePath]) {
+    try {
+      if (!fs.existsSync(filePath)) {
+        continue;
+      }
+      const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
+      if (Array.isArray(parsed?.enzymes) && parsed.enzymes.length) {
+        return parsed.enzymes;
+      }
+      if (Array.isArray(parsed) && parsed.length) {
+        return parsed;
+      }
+    } catch {
+      // Ignore stale or partial cache files and fall back to the next source.
+    }
+  }
+  return null;
+}
+
+function saveCachedEnzymes(enzymes) {
+  try {
+    fs.mkdirSync(runtimeCacheDir, { recursive: true });
+    fs.writeFileSync(
+      runtimeEnzymeCachePath,
+      JSON.stringify({ savedAt: new Date().toISOString(), source: "REBASE", count: enzymes.length, enzymes }),
+    );
+  } catch {
+    // Cache writing is optional; a failed write should not block analysis.
+  }
+}
+
+async function serveNcbiRefsnp(request, response) {
+  try {
+    const rsNumber = request.url.split("/").pop()?.replace(/^rs/i, "");
+    if (!/^\d+$/.test(rsNumber || "")) {
+      response.writeHead(400, { ...securityHeaders, "Content-Type": "application/json; charset=utf-8" });
+      response.end(JSON.stringify({ error: "Invalid rsID" }));
+      return;
+    }
+
+    if (!ncbiCache.has(rsNumber)) {
+      ncbiCache.set(
+        rsNumber,
+        fetchText(`${ncbiRefsnpBaseUrl}${rsNumber}`)
+          .then((text) => parseNcbiAlleles(JSON.parse(text)))
+          .catch((error) => {
+            ncbiCache.delete(rsNumber);
+            throw error;
+          }),
+      );
+    }
+    const alleleModel = await ncbiCache.get(rsNumber);
+    response.writeHead(200, {
+      ...securityHeaders,
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+    });
+    response.end(JSON.stringify(alleleModel));
+  } catch (error) {
+    response.writeHead(502, { ...securityHeaders, "Content-Type": "application/json; charset=utf-8" });
+    response.end(JSON.stringify({ error: error.message }));
+  }
+}
+
+async function servePubmedRs(request, response) {
+  try {
+    const rsNumber = request.url.split("/").pop()?.replace(/^rs/i, "");
+    if (!/^\d+$/.test(rsNumber || "")) {
+      response.writeHead(400, { ...securityHeaders, "Content-Type": "application/json; charset=utf-8" });
+      response.end(JSON.stringify({ error: "Invalid rsID" }));
+      return;
+    }
+
+    const rsId = `rs${rsNumber}`;
+    if (pubmedCache.has(rsNumber)) {
+      const cached = await pubmedCache.get(rsNumber);
+      response.writeHead(200, { ...securityHeaders, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+      response.end(JSON.stringify(cached));
+      return;
+    }
+
+    const pubmedRequest = fetchPubmedModel(rsId).catch((error) => {
+      pubmedCache.delete(rsNumber);
+      throw error;
+    });
+    pubmedCache.set(rsNumber, pubmedRequest);
+    const model = await pubmedRequest;
+
+    response.writeHead(200, {
+      ...securityHeaders,
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+    });
+    response.end(JSON.stringify(model));
+  } catch (error) {
+    response.writeHead(502, { ...securityHeaders, "Content-Type": "application/json; charset=utf-8" });
+    response.end(JSON.stringify({ error: error.message }));
+  }
+}
+
+async function fetchPubmedModel(rsId) {
+    const searchUrl = `${pubmedSearchBaseUrl}?db=pubmed&term=${encodeURIComponent(`${rsId}[All Fields]`)}&retmode=json&retmax=12`;
+    const searchJson = JSON.parse(await fetchText(searchUrl));
+    const ids = searchJson.esearchresult?.idlist || [];
+    if (!ids.length) {
+      return { count: 0, aliases: [], articles: [] };
+    }
+
+    const fetchUrl = `${pubmedFetchBaseUrl}?db=pubmed&id=${ids.join(",")}&retmode=xml`;
+    const xml = await fetchText(fetchUrl);
+    const articles = parsePubmedArticles(xml);
+    const aliases = parsePubmedAliases(articles, rsId);
+
+  return { count: ids.length, aliases, articles: articles.slice(0, 5) };
+}
+
+function parseNcbiAlleles(json) {
+  const placement = json.primary_snapshot_data?.placements_with_allele?.find(
+    (item) =>
+      item.is_ptlp &&
+      item.placement_annot?.seq_type === "refseq_chromosome" &&
+      item.placement_annot?.mol_type === "genomic" &&
+      !item.placement_annot?.is_aln_opposite_orientation,
+  );
+
+  if (!placement) {
+    throw new Error("NCBI primary chromosome placement bulunamadı");
+  }
+
+  const spdis = placement.alleles
+    .map((item) => item.allele?.spdi)
+    .filter((spdi) => spdi && /^[ACGT]$/.test(spdi.deleted_sequence) && /^[ACGT]$/.test(spdi.inserted_sequence));
+  const reference = spdis.find((spdi) => spdi.deleted_sequence === spdi.inserted_sequence)?.deleted_sequence;
+  const alternates = [...new Set(spdis.filter((spdi) => spdi.inserted_sequence !== reference).map((spdi) => spdi.inserted_sequence))];
+  const observedAlleles = parseNcbiObservedAlleles(json, reference);
+  const activeAlternates = observedAlleles.filter((allele) => allele !== reference && alternates.includes(allele));
+  const chromosome = chromosomeFromRefSeq(placement.seq_id);
+
+  if (!reference || !alternates.length) {
+    throw new Error("NCBI tek baz ref/alt alleli bulunamadı");
+  }
+
+  return {
+    id: `rs${json.refsnp_id}`,
+    reference,
+    alternates,
+    activeAlternates: activeAlternates.length ? activeAlternates : alternates,
+    observedAlleles: observedAlleles.length ? observedAlleles : [reference, ...alternates],
+    alleles: [reference, ...alternates],
+    seqId: placement.seq_id,
+    chromosome,
+    position0: spdis[0].position,
+    position1: spdis[0].position + 1,
+    assembly: placement.placement_annot?.seq_id_traits_by_assembly?.[0]?.assembly_name || "NCBI RefSeq",
+  };
+}
+
+function parseNcbiObservedAlleles(json, reference) {
+  const supportByAllele = new Map();
+  (json.primary_snapshot_data?.allele_annotations || []).forEach((annotation) => {
+    (annotation.frequency || []).forEach((frequency) => {
+      const allele = frequency.observation?.inserted_sequence;
+      const count = Number(frequency.allele_count || 0);
+      if (/^[ACGT]$/.test(allele) && count > 0) {
+        supportByAllele.set(allele, Math.max(supportByAllele.get(allele) || 0, count));
+      }
+    });
+  });
+
+  const observed = [...supportByAllele.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .map(([allele]) => allele);
+
+  if (reference && observed.includes(reference)) {
+    return [reference, ...observed.filter((allele) => allele !== reference)];
+  }
+
+  return observed;
+}
+
+function chromosomeFromRefSeq(seqId) {
+  const match = /^NC_0+(\d+)\./.exec(seqId || "");
+  if (!match) {
+    return null;
+  }
+
+  const chromosomeNumber = Number(match[1]);
+  if (chromosomeNumber >= 1 && chromosomeNumber <= 22) {
+    return String(chromosomeNumber);
+  }
+  if (chromosomeNumber === 23) {
+    return "X";
+  }
+  if (chromosomeNumber === 24) {
+    return "Y";
+  }
+  if (chromosomeNumber === 12920) {
+    return "MT";
+  }
+  return null;
+}
+
+function parsePubmedArticles(xml) {
+  return [...xml.matchAll(/<PubmedArticle\b[\s\S]*?<\/PubmedArticle>/g)].map((match) => {
+    const articleXml = match[0];
+    const pmid = textFromXml(articleXml, "PMID");
+    const title = textFromXml(articleXml, "ArticleTitle");
+    const abstractText = [...articleXml.matchAll(/<AbstractText\b[^>]*>([\s\S]*?)<\/AbstractText>/g)]
+      .map((abstractMatch) => cleanXmlText(abstractMatch[1]))
+      .join(" ");
+    return { pmid, title, abstractText };
+  });
+}
+
+function parsePubmedAliases(articles, rsId) {
+  const aliases = [];
+  const seen = new Set();
+  const rsPattern = new RegExp(rsId, "i");
+
+  articles.forEach((article) => {
+    const text = normalizeLiteratureText(`${article.title}. ${article.abstractText}`);
+    if (!rsPattern.test(text)) {
+      return;
+    }
+
+    pairedNotationsForRs(text, rsId).forEach(({ notation, gene }) => {
+      const label = gene ? `${gene} (${notation}, ${rsId})` : `${notation}, ${rsId}`;
+      const key = aliasKey(gene, notation);
+      if (!seen.has(key)) {
+        seen.add(key);
+        aliases.push({ label, notation, gene, pmid: article.pmid, title: article.title });
+      }
+    });
+  });
+
+  return aliases.slice(0, 5);
+}
+
+function pairedNotationsForRs(text, rsId) {
+  const pairs = [];
+  const rsMatches = [...text.matchAll(new RegExp(rsId, "gi"))];
+  rsMatches.forEach((rsMatch) => {
+    const rsIndex = rsMatch.index;
+    const before = text.slice(Math.max(0, rsIndex - 95), rsIndex);
+    const after = text.slice(rsIndex + rsId.length, rsIndex + rsId.length + 55);
+    const beforeNotation = lastNotationBeforeRs(before);
+    const afterNotation = firstNotationAfterRs(after);
+    const notationMatch = beforeNotation || afterNotation;
+    if (notationMatch) {
+      pairs.push(notationMatch);
+    }
+  });
+  return pairs;
+}
+
+function lastNotationBeforeRs(text) {
+  const lastOtherRs = Math.max(text.lastIndexOf("rs"), text.lastIndexOf("RS"));
+  const localText = lastOtherRs >= 0 ? text.slice(lastOtherRs + 2) : text;
+  const matches = [...localText.matchAll(/([-\u2212]?\s*\d{1,6}\s*[ACGT]\s*(?:\/|>|&gt;)\s*[ACGT])/gi)];
+  const notationMatch = matches.at(-1);
+  if (!notationMatch) {
+    return null;
+  }
+  const notation = normalizeSnpNotation(notationMatch[1]);
+  const before = localText.slice(0, notationMatch.index);
+  return { notation, gene: extractNearbyGene(before) };
+}
+
+function firstNotationAfterRs(text) {
+  const nextOtherRs = text.search(/rs\d+/i);
+  const localText = nextOtherRs >= 0 ? text.slice(0, nextOtherRs) : text;
+  const notationMatch = /([-\u2212]?\s*\d{1,6}\s*[ACGT]\s*(?:\/|>|&gt;)\s*[ACGT])/i.exec(localText);
+  if (!notationMatch) {
+    return null;
+  }
+  const notation = normalizeSnpNotation(notationMatch[1]);
+  const before = localText.slice(0, notationMatch.index);
+  return { notation, gene: extractNearbyGene(before) };
+}
+
+function textFromXml(xml, tagName) {
+  const match = new RegExp(`<${tagName}\\b[^>]*>([\\s\\S]*?)<\\/${tagName}>`).exec(xml);
+  return match ? cleanXmlText(match[1]) : "";
+}
+
+function cleanXmlText(text) {
+  return text
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&gt;/g, ">")
+    .replace(/&lt;/g, "<")
+    .replace(/&amp;/g, "&")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function normalizeLiteratureText(text) {
+  return text
+    .replace(/[\u2010-\u2015\u2212]/g, "-")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function normalizeSnpNotation(notation) {
+  return notation
+    .replace(/&gt;/g, ">")
+    .replace(/\s+/g, " ")
+    .replace(/\s*([/>])\s*/g, "$1")
+    .replace(/^-\s+/, "-")
+    .trim()
+    .toUpperCase();
+}
+
+function aliasKey(gene, notation) {
+  const normalizedNotation = notation
+    .replace(/\s+/g, "")
+    .replace(">", "/")
+    .toUpperCase();
+  return normalizedNotation;
+}
+
+function extractNearbyGene(text) {
+  const cleaned = text.replace(/[()]/g, " ").trim();
+  const matches = [...cleaned.matchAll(/\b([A-Z][A-Z0-9]{1,8}(?:-[A-Z0-9]{1,6})?)\b/g)];
+  const ignored = new Set(["DNA", "RNA", "SNP", "PCR", "RFLP", "MMP"]);
+  for (let index = matches.length - 1; index >= 0; index -= 1) {
+    const gene = matches[index][1];
+    if (!ignored.has(gene)) {
+      return gene;
+    }
+  }
+  return "";
+}
+
+function fetchText(url) {
+  const client = url.startsWith("https:") ? https : http;
+  return new Promise((resolve, reject) => {
+    let body = "";
+    let receivedBytes = 0;
+    let settled = false;
+
+    const fail = (error, remoteResponse) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      if (remoteResponse) {
+        remoteResponse.resume();
+      }
+      reject(error);
+    };
+
+    const remoteRequest = client
+      .get(url, (remoteResponse) => {
+        if (remoteResponse.statusCode < 200 || remoteResponse.statusCode >= 300) {
+          fail(new Error(`Uzak servis yanıtı başarısız: ${remoteResponse.statusCode}`), remoteResponse);
+          return;
+        }
+
+        remoteResponse.setEncoding("utf8");
+        remoteResponse.on("data", (chunk) => {
+          receivedBytes += Buffer.byteLength(chunk, "utf8");
+          if (receivedBytes > maxRemoteBytes) {
+            remoteRequest.destroy(new Error("Uzak servis yanıtı çok büyük"));
+            return;
+          }
+          body += chunk;
+        });
+        remoteResponse.on("end", () => {
+          if (settled) {
+            return;
+          }
+          settled = true;
+          resolve(body);
+        });
+      })
+      .on("error", (error) => fail(error));
+
+    remoteRequest.setTimeout(remoteTimeoutMs, () => {
+      remoteRequest.destroy(new Error("Uzak servis zaman aşımına uğradı"));
+    });
+  });
+}
+
+function parseEmbossEnzymes(text, commercialByName, suppliersByCode) {
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith("#"))
+    .map((line) => line.split(/\s+/))
+    .filter((columns) => columns.length >= 6)
+    .map(([name, motif, , ncuts, , c1]) => {
+      const supplierCodes = commercialByName.get(name) || [];
+      const suppliers = supplierCodes.map((code) => suppliersByCode.get(code) || code);
+      return {
+        name,
+        motif: motif.toUpperCase(),
+        cut: Number(c1) || 0,
+        cuts: Number(ncuts) || 0,
+        set: "rebase",
+        supplierCodes,
+        suppliers,
+        commercial: supplierCodes.length > 0,
+        priority: commercialPriority(supplierCodes),
+      };
+    })
+    .filter((enzyme) => enzyme.cuts > 0 && /^[ACGTRYSWKMBDHVN]+$/.test(enzyme.motif));
+}
+
+function parseType2CommercialAvailability(text) {
+  const commercialByName = new Map();
+  const records = text.split(/\n\s*<1>/).slice(1);
+
+  records.forEach((record) => {
+    const name = record.match(/^([^\r\n]+)/)?.[1]?.trim();
+    const supplierCodes = record.match(/<5>\s*([A-Z]+)/)?.[1]?.trim();
+    if (name && supplierCodes) {
+      commercialByName.set(name, [...new Set(supplierCodes.split(""))]);
+    }
+  });
+
+  return commercialByName;
+}
+
+function parseSupplierCodes(text) {
+  const suppliers = new Map();
+  text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => /^[A-Z]\s+/.test(line))
+    .forEach((line) => {
+      const code = line.slice(0, 1);
+      const name = line.slice(1).trim();
+      suppliers.set(code, name);
+    });
+  return suppliers;
+}
+
+function commercialPriority(supplierCodes) {
+  let priority = supplierCodes.length;
+  if (supplierCodes.includes("N")) priority += 100;
+  if (supplierCodes.includes("B")) priority += 90;
+  return priority;
+}
+
+function startServer(options = {}) {
+  const host = options.host || defaultHost;
+  const port = Number.isFinite(Number(options.port)) ? Number(options.port) : defaultPort;
+
+  if (server.listening) {
+    const address = server.address();
+    const activePort = typeof address === "object" && address ? address.port : port;
+    return Promise.resolve({
+      server,
+      host,
+      port: activePort,
+      url: `http://${host}:${activePort}`,
+    });
+  }
+
+  return new Promise((resolve, reject) => {
+    const onError = (error) => {
+      server.off("listening", onListening);
+      reject(error);
+    };
+    const onListening = () => {
+      server.off("error", onError);
+      const address = server.address();
+      const activePort = typeof address === "object" && address ? address.port : port;
+      resolve({
+        server,
+        host,
+        port: activePort,
+        url: `http://${host}:${activePort}`,
+      });
+    };
+
+    server.once("error", onError);
+    server.once("listening", onListening);
+    server.listen(port, host);
+  });
+}
+
+function stopServer() {
+  if (!server.listening) {
+    return Promise.resolve();
+  }
+
+  return new Promise((resolve, reject) => {
+    server.close((error) => {
+      if (error) {
+        reject(error);
+        return;
+      }
+      resolve();
+    });
+  });
+}
+
+if (require.main === module) {
+  startServer()
+    .then(({ url }) => {
+      console.log(`TrakCut is running at ${url}/index.html`);
+    })
+    .catch((error) => {
+      console.error(error);
+      process.exitCode = 1;
+    });
+}
+
+module.exports = {
+  startServer,
+  stopServer,
+  parseEmbossEnzymes,
+  parseType2CommercialAvailability,
+  parseSupplierCodes,
+};
