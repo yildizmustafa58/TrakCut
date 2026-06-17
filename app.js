@@ -1,4 +1,4 @@
-const snpDatabase = {
+﻿const snpDatabase = {
   rs1801133: {
     id: "rs1801133",
     gene: "MTHFR",
@@ -98,7 +98,7 @@ let enzymes = starterEnzymes;
 let enzymeCatalogState = "local";
 let enzymeCatalogCount = starterEnzymes.length;
 let selectedDesign = null;
-let currentLanguage = localStorage.getItem("trakcutLanguage") || "tr";
+let currentLanguage = localStorage.getItem("trakcutLanguage") || "en";
 let enzymeCatalogPromise = null;
 const requestCache = new Map();
 const snpResultCache = new Map();
@@ -393,7 +393,7 @@ const aboutUpdateStatus = document.querySelector("#aboutUpdateStatus");
 let submitCompletionTimer;
 
 function applyLanguage() {
-  currentLanguage = translations[currentLanguage] ? currentLanguage : "tr";
+  currentLanguage = translations[currentLanguage] ? currentLanguage : "en";
   localStorage.setItem("trakcutLanguage", currentLanguage);
   document.documentElement.lang = currentLanguage;
   document.title = t("pageTitle");
@@ -2405,3 +2405,4 @@ function initializeFromUrl() {
 applyLanguage();
 window.setTimeout(() => refreshEnzymeCatalogInBackground(), 350);
 initializeFromUrl();
+

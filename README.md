@@ -34,6 +34,25 @@ npm start
 
 Hosting ortami `PORT` degiskeni verirse uygulama onu otomatik kullanir. Vermezse varsayilan port `4173` olur.
 
+## Render Free Hiz Ayari
+
+Render ucretsiz web servisleri bir sure trafik almazsa uykuya gecebilir. Bu pakette Render icin hiz iyilestirmeleri hazirdir:
+
+- `/api/health`: GitHub Actions keep-alive icin hafif kontrol endpoint'i
+- Gzip: HTML, CSS, JS ve JSON yanitlari sikistirilir
+- Cache-Control: logo ve statik dosyalar tarayici tarafinda onbellege alinir
+- Logo: HTML icine gomulu base64 yerine `assets/trackcut.png` olarak sunulur
+
+Keep-alive kullanmak icin GitHub reposunda su repository variable eklenebilir:
+
+```text
+TRAKCUT_RENDER_URL=https://SIZIN-TRAKCUT-ADRESINIZ.onrender.com
+```
+
+Sonra `.github/workflows/render-keepalive.yml` workflow'u her 10 dakikada bir `/api/health` adresini cagirir. Bu, Render Free soguk baslama beklemesini azaltir; ancak servis uyanik kaldigi icin aylik free instance saatini daha hizli tuketir. Tek bir web servisinde yaklasik 720 saat/ay kullanir, Render Free kotasi 750 saat/ay oldugu icin genelde yeterlidir. Birden fazla free servis varsa kota dolabilir.
+
+Kalici ve en hizli cozum Render'da paid instance'a gecmektir; paid instance uykuya gecmez.
+
 ## Not
 
 Sadece `index.html` dosyasini tek basina yuklemek tam analiz icin yeterli degildir.

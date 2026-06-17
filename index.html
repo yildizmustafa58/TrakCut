@@ -1,9 +1,9 @@
-<!doctype html>
-<html lang="tr">
+﻿<!doctype html>
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>TrakCut | SNP-RFLP Tasarım Platformu</title>
+    <title>TrakCut | SNP-RFLP Design Platform</title>
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
@@ -11,28 +11,26 @@
       <section class="hero">
         <div class="hero-copy">
           <div class="language-switch" aria-label="Dil seçimi">
-            <button type="button" class="active" data-language="tr">TR</button>
-            <button type="button" data-language="en">EN</button>
+            <button type="button" data-language="tr">TR</button>
+            <button type="button" class="active" data-language="en">EN</button>
           </div>
-          <img class="brand-logo" src="assets/trackcut.png" alt="TrakCut - Silent Mutation Scanning & SNP-RFLP" />
+          <img class="brand-logo" src="/assets/trackcut.png" alt="TrakCut - Silent Mutation Scanning & SNP-RFLP" />
           <h1 class="sr-only">TrakCut</h1>
-          <p class="hero-subtitle">PCR-RFLP için SNP Analizi, Restriksiyon Enzimi Seçimi ve Mismatch Primer Tasarımı</p>
+          <p class="hero-subtitle">SNP Analysis, Restriction Enzyme Selection and Mismatch Primer Design for PCR-RFLP</p>
           <p>
-            Platform; rsID veya SNP dizisi üzerinden doğal restriksiyon bölgelerini
-            tanımlar, gerektiğinde mismatch tabanlı yapay kesim bölgeleri tasarlar
-            ve oluşacak fragment profillerini in silico olarak simüle eder.
+            The platform identifies natural restriction sites from an rsID or SNP sequence, designs mismatch-based artificial cut sites when needed, and simulates the expected in silico fragment profiles.
           </p>
         </div>
         <form class="query-panel" id="analysisForm">
           <div class="input-label-row">
-            <label for="snpInput">rsID veya SNP dizisi</label>
+            <label for="snpInput">rsID or SNP sequence</label>
             <button class="input-help-toggle" id="inputHelpToggle" type="button" aria-label="Giriş örneği ve IUPAC kodları">?</button>
           </div>
           <div class="query-row">
             <textarea
               id="snpInput"
               name="snpInput"
-              placeholder="SNP dizisi veya rsID girin"
+              placeholder="Enter SNP sequence or rsID"
               maxlength="1000"
               rows="1"
               autocomplete="off"
@@ -79,21 +77,21 @@
                   <span class="dna-rung dna-rung-4"></span>
                   <span class="dna-rung dna-rung-5"></span>
                 </span>
-                <span class="button-label">Analiz</span>
+                <span class="button-label">Analyze</span>
               </span>
             </button>
           </div>
-          <p class="status-line" id="statusLine">Hazır</p>
+          <p class="status-line" id="statusLine">Ready</p>
           <div class="settings-grid">
             <label>
-              Tarama derinliği
+              Scan depth
               <select id="scanDepth">
-                <option value="1" selected>0-1 baz</option>
-                <option value="2">2 baz</option>
+                <option value="1" selected>0-1 base</option>
+                <option value="2">2 bases</option>
               </select>
             </label>
             <label class="range-setting">
-              <span>Dizi penceresi <strong id="flankSizeValue">±30 bp</strong></span>
+              <span>Sequence window <strong id="flankSizeValue">±30 bp</strong></span>
               <div class="flank-control-row">
                 <input id="flankSize" type="range" min="18" max="40" value="30" step="1" />
                 <input id="flankSizeCustom" class="flank-custom-input" type="number" min="41" max="500" step="1" placeholder="41-500" />
@@ -101,8 +99,8 @@
             </label>
             <label class="enzyme-setting">
               <span class="setting-label-row">
-                <span>Enzim seti</span>
-                <button class="icon-action refresh-icon" id="refreshEnzymesButton" type="button" title="Enzim verisini güncelle" aria-label="Enzim verisini güncelle">
+                <span>Enzyme set</span>
+                <button class="icon-action refresh-icon" id="refreshEnzymesButton" type="button" title="Update enzyme data" aria-label="Update enzyme data">
                   <svg aria-hidden="true" viewBox="0 0 24 24">
                     <path d="M20 6v5h-5" />
                     <path d="M4 18v-5h5" />
@@ -112,15 +110,15 @@
                 </button>
               </span>
               <select id="enzymeSet">
-                <option value="all" selected>Tüm REBASE/EMBOSS</option>
-                <option value="common">Hızlı panel</option>
+                <option value="all" selected>All REBASE/EMBOSS</option>
+                <option value="common">Fast panel</option>
               </select>
             </label>
           </div>
           <p class="iupac-note" id="inputHelpDetail" hidden>
-            Örnek: rs1801133 veya ACCCCGGGGTCCCTTCGAGCCCAGC[C/G]TCGGGGCGAGCCAAGGGGTGTCCTT<br />
+            Example: rs1801133 or ACCCCGGGGTCCCTTCGAGCCCAGC[C/G]TCGGGGCGAGCCAAGGGGTGTCCTT<br />
             IUPAC: R=A/G, Y=C/T, W=A/T, S=C/G, M=A/C, K=G/T, N=A/C/G/T.<br />
-            41 bp'den büyük pencere istiyorsanız, dizi penceresi altında 41-500 bp arasında bir sayı yazın.
+            If you need a window larger than 41 bp, enter a value between 41-500 bp below the sequence window.
           </p>
         </form>
       </section>
@@ -137,25 +135,25 @@
               <dd id="geneName"></dd>
             </div>
             <div>
-              <dt>Bölge</dt>
+              <dt>Region</dt>
               <dd id="regionName" class="region-pill"></dd>
             </div>
             <div>
-              <dt>Alleller</dt>
+              <dt>Alleles</dt>
               <dd id="alleles"></dd>
             </div>
             <div>
-              <dt>Literatür</dt>
+              <dt>Literature</dt>
               <dd id="literatureName"></dd>
             </div>
             <div>
-              <dt>Bağlam</dt>
+              <dt>Context</dt>
               <dd id="contextLength"></dd>
             </div>
             <div>
-              <dt>Kaynak</dt>
+              <dt>Source</dt>
               <dd>
-                <button class="meta-detail-toggle" id="sourceToggle" type="button">Detay</button>
+                <button class="meta-detail-toggle" id="sourceToggle" type="button">Details</button>
               </dd>
             </div>
           </dl>
@@ -166,29 +164,29 @@
         </aside>
 
         <section class="results">
-          <div class="tabs" role="tablist" aria-label="Analiz görünümleri">
-            <button class="tab active" data-tab="natural" type="button">Doğal RFLP</button>
-            <button class="tab" data-tab="oneBase" type="button">1 Baz</button>
-            <button class="tab" data-tab="twoBase" type="button">2 Baz</button>
-            <button class="tab" data-tab="gel" type="button">Sanal Jel</button>
+          <div class="tabs" role="tablist" aria-label="Analysis views">
+            <button class="tab active" data-tab="natural" type="button">Natural RFLP</button>
+            <button class="tab" data-tab="oneBase" type="button">1 Base</button>
+            <button class="tab" data-tab="twoBase" type="button">2 Bases</button>
+            <button class="tab" data-tab="gel" type="button">Virtual Gel</button>
           </div>
 
           <div class="tab-panel active" id="naturalPanel">
             <div class="section-head">
-              <p class="eyebrow">Doğal Kesim</p>
-              <h2>Allele özgü restriksiyon enzimleri</h2>
+              <p class="eyebrow">Natural Digest</p>
+              <h2>Allele-specific restriction enzymes</h2>
             </div>
             <div class="table-wrap">
               <table>
                 <thead>
                   <tr>
-                    <th>Enzim</th>
+                    <th>Enzyme</th>
                     <th>Motif</th>
-                    <th>İzoşizomer</th>
-                    <th>SNP alleli</th>
-                    <th>Tedarik</th>
-                    <th>Eşleşme</th>
-                    <th>Detay</th>
+                    <th>Isoschizomer</th>
+                    <th>SNP allele</th>
+                    <th>Supply</th>
+                    <th>Match</th>
+                    <th>Details</th>
                   </tr>
                 </thead>
                 <tbody id="naturalResults"></tbody>
@@ -198,22 +196,22 @@
 
           <div class="tab-panel" id="oneBasePanel">
             <div class="section-head">
-              <p class="eyebrow">Mismatch Tasarım</p>
-              <h2>Ticari 1 baz değişimli öneriler</h2>
+              <p class="eyebrow">Mismatch Design</p>
+              <h2>Commercial 1-base mismatch candidates</h2>
             </div>
             <div class="table-wrap">
               <table>
                 <thead>
                   <tr>
-                    <th>Enzim</th>
-                    <th>İzoşizomer</th>
-                    <th>Hedef allel</th>
-                    <th>Baz değişimi</th>
-                    <th>Değişiklik</th>
-                    <th>Yer</th>
-                    <th>Primer skoru</th>
-                    <th>Tedarik</th>
-                    <th>Yapay motif</th>
+                    <th>Enzyme</th>
+                    <th>Isoschizomer</th>
+                    <th>Target allele</th>
+                    <th>Base change</th>
+                    <th>Change</th>
+                    <th>Locus</th>
+                    <th>Primer score</th>
+                    <th>Supply</th>
+                    <th>Engineered motif</th>
                   </tr>
                 </thead>
                 <tbody id="oneBaseDesignResults"></tbody>
@@ -223,22 +221,22 @@
 
           <div class="tab-panel" id="twoBasePanel">
             <div class="section-head">
-              <p class="eyebrow">Mismatch Tasarım</p>
-              <h2>Ticari 2 baz değişimli öneriler</h2>
+              <p class="eyebrow">Mismatch Design</p>
+              <h2>Commercial 2-base mismatch candidates</h2>
             </div>
             <div class="table-wrap">
               <table>
                 <thead>
                   <tr>
-                    <th>Enzim</th>
-                    <th>İzoşizomer</th>
-                    <th>Hedef allel</th>
-                    <th>Baz değişimi</th>
-                    <th>Değişiklik</th>
-                    <th>Yer</th>
-                    <th>Primer skoru</th>
-                    <th>Tedarik</th>
-                    <th>Yapay motif</th>
+                    <th>Enzyme</th>
+                    <th>Isoschizomer</th>
+                    <th>Target allele</th>
+                    <th>Base change</th>
+                    <th>Change</th>
+                    <th>Locus</th>
+                    <th>Primer score</th>
+                    <th>Supply</th>
+                    <th>Engineered motif</th>
                   </tr>
                 </thead>
                 <tbody id="twoBaseDesignResults"></tbody>
@@ -248,10 +246,10 @@
 
           <div class="tab-panel" id="gelPanel">
             <div class="section-head">
-              <p class="eyebrow">Elektroforez</p>
-              <h2>Beklenen PCR-RFLP jel paterni</h2>
+              <p class="eyebrow">Electrophoresis</p>
+              <h2>Expected PCR-RFLP gel pattern</h2>
             </div>
-            <canvas id="gelCanvas" width="920" height="360" aria-label="Sanal jel"></canvas>
+            <canvas id="gelCanvas" width="920" height="360" aria-label="Virtual gel"></canvas>
           </div>
         </section>
       </section>
@@ -261,14 +259,14 @@
       <section class="about-dialog" role="dialog" aria-modal="true" aria-labelledby="aboutTitle">
         <div class="about-head">
           <div>
-            <p class="eyebrow" id="aboutEyebrow">Program</p>
-            <h2 id="aboutTitle">TrakCut Hakkında</h2>
+            <p class="eyebrow" id="aboutEyebrow">Application</p>
+            <h2 id="aboutTitle">About TrakCut</h2>
           </div>
-          <button class="modal-close" id="aboutCloseButton" type="button" aria-label="Kapat">×</button>
+          <button class="modal-close" id="aboutCloseButton" type="button" aria-label="Close">×</button>
         </div>
         <dl class="about-meta">
           <div>
-            <dt id="aboutVersionLabel">Sürüm</dt>
+            <dt id="aboutVersionLabel">Version</dt>
             <dd id="aboutVersionValue">-</dd>
           </div>
           <div>
@@ -277,8 +275,8 @@
           </div>
         </dl>
         <div class="about-actions">
-          <button class="secondary-action" id="aboutCheckUpdateButton" type="button">Update kontrol et</button>
-          <button class="secondary-action ghost" id="aboutOkButton" type="button">Tamam</button>
+          <button class="secondary-action" id="aboutCheckUpdateButton" type="button">Check update</button>
+          <button class="secondary-action ghost" id="aboutOkButton" type="button">OK</button>
         </div>
       </section>
     </div>
@@ -286,3 +284,5 @@
     <script src="app.js"></script>
   </body>
 </html>
+
+

@@ -733,16 +733,21 @@ button {
   grid-template-columns: minmax(112px, 0.8fr) minmax(214px, 1.25fr) minmax(184px, 1.1fr);
   gap: 12px;
   margin-top: 18px;
-  align-items: start;
+  align-items: stretch;
 }
 
 .settings-grid > label {
+  display: grid;
+  grid-template-rows: 30px 44px;
   align-content: start;
+  align-items: start;
   min-width: 0;
+  gap: 8px;
 }
 
 #enzymeSet {
   min-width: 0;
+  height: 44px;
   padding-right: 28px;
 }
 
@@ -792,10 +797,12 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-height: 30px;
+  line-height: 1.2;
 }
 
 .enzyme-setting {
-  gap: 7px;
+  gap: 8px;
 }
 
 .icon-action {

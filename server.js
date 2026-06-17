@@ -2,6 +2,7 @@ const http = require("http");
 const https = require("https");
 const fs = require("fs");
 const path = require("path");
+const zlib = require("zlib");
 
 const defaultHost = process.env.HOST || "0.0.0.0";
 const defaultPort = Number(process.env.PORT) || 4173;
@@ -63,7 +64,7 @@ const server = http.createServer((request, response) => {
   }
 
   if (request.url === "/api/rebase/enzymes") {
-    serveRebaseEnzymes(response);
+    serveRebaseEnzymes(request, response);
     return;
   }
 
@@ -74,6 +75,11 @@ const server = http.createServer((request, response) => {
 
   if (request.url === "/api/app/update-check") {
     serveAppUpdateCheck(response);
+    return;
+  }
+
+  if (request.url === "/api/health") {
+    sendJson(request, response, 200, { ok: true, version: readAppVersion() }, "no-store");
     return;
   }
 
@@ -131,28 +137,72 @@ const server = http.createServer((request, response) => {
     }
 
     const contentType = mimeTypes[path.extname(filePath)] || "text/plain; charset=utf-8";
-    response.writeHead(200, {
+    sendBody(request, response, 200, {
       ...securityHeaders,
       ...(contentType.startsWith("text/html") ? { "Content-Security-Policy": contentSecurityPolicy } : {}),
       "Content-Type": contentType,
-      "Cache-Control": "no-store",
-    });
-    response.end(request.method === "HEAD" ? undefined : data);
+      "Cache-Control": cacheControlForPath(requestPath, contentType),
+    }, data);
   });
 });
 
-async function serveRebaseEnzymes(response) {
+function cacheControlForPath(requestPath, contentType) {
+  if (requestPath === "/index.html" || contentType.startsWith("text/html")) {
+    return "no-store";
+  }
+  if (requestPath.startsWith("/assets/")) {
+    return "public, max-age=604800";
+  }
+  if (contentType.includes("javascript") || contentType.includes("css")) {
+    return "public, max-age=3600";
+  }
+  return "public, max-age=300";
+}
+
+function sendJson(request, response, status, payload, cacheControl = "no-store") {
+  const body = Buffer.from(JSON.stringify(payload));
+  sendBody(request, response, status, {
+    ...securityHeaders,
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": cacheControl,
+  }, body);
+}
+
+function sendBody(request, response, status, headers, body) {
+  const buffer = Buffer.isBuffer(body) ? body : Buffer.from(String(body || ""));
+  if (request.method === "HEAD") {
+    response.writeHead(status, { ...headers, "Content-Length": buffer.length });
+    response.end();
+    return;
+  }
+
+  const contentType = String(headers["Content-Type"] || "");
+  const acceptsGzip = /\bgzip\b/.test(String(request.headers["accept-encoding"] || ""));
+  const shouldCompress = acceptsGzip && buffer.length > 1024 && /text|json|javascript|css|svg/.test(contentType);
+
+  if (!shouldCompress) {
+    response.writeHead(status, { ...headers, "Content-Length": buffer.length });
+    response.end(buffer);
+    return;
+  }
+
+  const compressed = zlib.gzipSync(buffer);
+  response.writeHead(status, {
+    ...headers,
+    "Content-Encoding": "gzip",
+    "Content-Length": compressed.length,
+    Vary: "Accept-Encoding",
+  });
+  response.end(compressed);
+}
+
+async function serveRebaseEnzymes(request, response) {
   try {
     if (!enzymeCache) {
       enzymeCache = loadCachedEnzymes() || (await fetchAndCacheEnzymes());
     }
 
-    response.writeHead(200, {
-      ...securityHeaders,
-      "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": "no-store",
-    });
-    response.end(JSON.stringify({ source: "REBASE emboss_e.txt", count: enzymeCache.length, enzymes: enzymeCache }));
+    sendJson(request, response, 200, { source: "REBASE emboss_e.txt", count: enzymeCache.length, enzymes: enzymeCache }, "public, max-age=300");
   } catch (error) {
     response.writeHead(502, { ...securityHeaders, "Content-Type": "application/json; charset=utf-8" });
     response.end(JSON.stringify({ error: error.message }));
