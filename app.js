@@ -1049,7 +1049,7 @@ async function parseSnpInput(input, flankSize) {
     }
   }
 
-  const match = input.toUpperCase().match(/^([ACGT]+)\[([ACGT])\/([ACGT])\]([ACGT]+)$/);
+  const match = input.toUpperCase().match(/^([ACGT]+)\[([ACGT](?:\/[ACGT]){1,3})\]([ACGT]+)$/);
   if (!match) {
     throw new Error(t("invalidInput"));
   }
@@ -1057,9 +1057,10 @@ async function parseSnpInput(input, flankSize) {
   return {
     id: "Özel SNP",
     gene: t("localUserSequence"),
-    alleles: [match[2], match[3]],
+    alleles: parseAlleles(match[2]),
+    displayAlleles: parseAlleles(match[2]),
     flankLeft: match[1],
-    flankRight: match[4],
+    flankRight: match[3],
   };
 }
 
@@ -1091,10 +1092,10 @@ async function fetchSnpFromEnsemblLive(rsId, flankSize) {
   const displayedAlleles = parseAlleles(mapping.allele_string);
   const ncbiObservedAlleles = ncbi?.observedAlleles?.length ? ncbi.observedAlleles : null;
   const ncbiActiveAlternates = ncbi?.activeAlternates?.length ? ncbi.activeAlternates : ncbi?.alternates;
-  const activeAlternate = ncbiActiveAlternates?.[0];
-  const alleles = ncbi?.reference && ncbi?.alternates?.length
-    ? [ncbi.reference, activeAlternate]
-    : displayedAlleles;
+  const analysisAlleles = buildAnalysisAlleles(ncbi, displayedAlleles);
+  const analysisAlternates = analysisAlleles.filter((allele) => allele !== (ncbi?.reference || analysisAlleles[0]));
+  const activeAlternate = analysisAlternates[0];
+  const alleles = analysisAlleles;
   if (alleles.length < 2) {
     throw new Error(t("singleBaseAllelesMissing", { id: rsId }));
   }
@@ -1129,7 +1130,7 @@ async function fetchSnpFromEnsemblLive(rsId, flankSize) {
   const ncbiSource = ncbi
     ? t("sourceNcbi", {
         reference: ncbi.reference,
-        alternate: activeAlternate,
+        alternate: analysisAlternates.join("/"),
         observed: displayAlleleText(ncbiObservedAlleles),
         alternates: ncbi.alternates.join("/"),
       })
@@ -1142,8 +1143,8 @@ async function fetchSnpFromEnsemblLive(rsId, flankSize) {
     alleles,
     displayAlleles: ncbiObservedAlleles || (displayedAlleles.length ? displayedAlleles : alleles),
     referenceAllele: ncbi?.reference || alleles[0],
-    alternateAlleles: ncbi?.alternates || alleles.slice(1),
-    activeAlternateAllele: activeAlternate || alleles[1],
+    alternateAlleles: analysisAlternates,
+    activeAlternateAllele: analysisAlternates.join("/") || alleles[1],
     literature,
     source: `${ncbiSource}${t("sourceEnsembl", {
       alleles: displayedAlleles.join("/"),
@@ -1154,6 +1155,31 @@ async function fetchSnpFromEnsemblLive(rsId, flankSize) {
     flankLeft: left,
     flankRight: right,
   };
+}
+
+function buildAnalysisAlleles(ncbi, displayedAlleles) {
+  if (!ncbi?.reference) {
+    return displayedAlleles;
+  }
+
+  const observedAlleles = uniqueBases(ncbi.observedAlleles || []);
+  const ordered = observedAlleles.length >= 2
+    ? [
+        ncbi.reference,
+        ...(ncbi.activeAlternates || []),
+        ...observedAlleles,
+      ]
+    : [
+        ncbi.reference,
+        ...(ncbi.activeAlternates || []),
+        ...(ncbi.alternates || []),
+        ...displayedAlleles,
+      ];
+  return uniqueBases(ordered);
+}
+
+function uniqueBases(values) {
+  return [...new Set((values || []).filter((allele) => /^[ACGT]$/i.test(allele)).map((allele) => allele.toUpperCase()))];
 }
 
 function withSoftTimeout(promise, timeoutMs, fallback) {
@@ -1625,7 +1651,9 @@ function findNaturalRflp(snp, enzymeList) {
         return;
       }
 
-      if (isSnpMaskedByDegeneratePosition(enzyme, position, snp.flankLeft.length) || isLowSpecificityNBlockMotif(enzyme)) {
+      const representativeAllele = cuttingAlleles[0];
+      const representativeSegment = alleleSequence(snp, representativeAllele).slice(position, position + enzyme.motif.length);
+      if (isSnpMaskedByDegeneratePosition(enzyme, position, snp.flankLeft.length, snp.alleles, representativeSegment) || isLowSpecificityNBlockMotif(enzyme)) {
         return;
       }
 
@@ -1658,14 +1686,29 @@ function hasNonSnpCuts(enzyme, positions, snpIndex) {
   return positions.some((position) => !motifOverlapsSnp(enzyme, position, snpIndex));
 }
 
-function isSnpMaskedByDegeneratePosition(enzyme, motifPosition, snpIndex) {
+function isSnpMaskedByDegeneratePosition(enzyme, motifPosition, snpIndex, alleles = [], segment = "") {
   const motifOffset = snpIndex - motifPosition;
   if (motifOffset < 0 || motifOffset >= enzyme.motif.length) {
     return false;
   }
 
-  const symbol = enzyme.motif[motifOffset];
-  return iupac[symbol]?.length > 1;
+  const matchedMotif = matchedMotifForSegment(enzyme, segment);
+  const symbol = matchedMotif[motifOffset];
+  const acceptedBases = iupac[symbol] || [];
+  return acceptedBases.length > 1 && alleles.length > 0 && alleles.every((allele) => acceptedBases.includes(allele));
+}
+
+function matchedMotifForSegment(enzyme, segment) {
+  if (segment && motifMatches(segment, enzyme.motif)) {
+    return enzyme.motif;
+  }
+
+  const reverseMotif = reverseComplementMotif(enzyme.motif);
+  if (segment && reverseMotif !== enzyme.motif && motifMatches(segment, reverseMotif)) {
+    return reverseMotif;
+  }
+
+  return enzyme.motif;
 }
 
 function isLowSpecificityNBlockMotif(enzyme) {
