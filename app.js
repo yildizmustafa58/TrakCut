@@ -109,9 +109,9 @@ const ENZYME_STORAGE_KEY = "trakcutEnzymeCatalogV1";
 const translations = {
   tr: {
     pageTitle: "TrakCut | SNP-RFLP Tasarım Platformu",
-    heroSubtitle: "PCR-RFLP için SNP Analizi, Restriksiyon Enzimi Seçimi ve Mismatch Primer Tasarımı",
+    heroSubtitle: "PCR-RFLP için SNP Analizi, Restriksiyon Enzimi Seçimi ve Uyumsuz Primer Tasarımı",
     heroDescription:
-      "Platform; rsID veya SNP dizisi üzerinden doğal restriksiyon bölgelerini tanımlar, gerektiğinde mismatch tabanlı yapay kesim bölgeleri tasarlar ve oluşacak fragment profillerini in silico olarak simüle eder.",
+      "Platform; rsID veya SNP dizisi üzerinden doğal restriksiyon bölgelerini tanımlar, gerektiğinde uyumsuzluk tabanlı yapay kesim bölgeleri tasarlar ve oluşacak fragment profillerini in silico olarak simüle eder.",
     inputLabel: "rsID veya SNP dizisi",
     inputHelpAria: "Giriş örneği ve IUPAC kodları",
     inputPlaceholder: "SNP dizisi veya rsID girin",
@@ -143,7 +143,7 @@ const translations = {
     viewsAria: "Analiz görünümleri",
     naturalEyebrow: "Doğal Kesim",
     naturalTitle: "Allele özgü restriksiyon enzimleri",
-    mismatchEyebrow: "Mismatch Tasarım",
+    mismatchEyebrow: "Uyumsuz Primer Tasarımı",
     oneBaseTitle: "Ticari 1 baz değişimli öneriler",
     twoBaseTitle: "Ticari 2 baz değişimli öneriler",
     gelEyebrow: "Elektroforez",
@@ -170,20 +170,22 @@ const translations = {
     analyzing: "Analiz ediliyor...",
     analyzed: "{id} analiz edildi; {count} enzim tarandı ({source})",
     analysisError: "Analiz sırasında hata oluştu",
+    noGrch38Match: "{id} için GRCh38 kromozom eşleşmesi bulunamadı",
+    singleBaseAllelesMissing: "{id} için en az iki tek baz allel bulunamadı",
     rebaseError: "REBASE enzim kataloğu alınamadı: {status}",
     rebaseFallback: "REBASE geçici olarak alınamadı; hızlı panelle devam ediliyor.",
     enzymeSourceLocal: "Yerel hızlı panel",
     enzymeSourceRebase: "REBASE EMBOSS, {count} enzim",
     enzymeSourceCached: "REBASE EMBOSS, {count} enzim (önbellek)",
     refreshEnzymes: "Enzim verisini güncelle",
-    checkAppUpdate: "Update kontrol et",
-    about: "About",
+    checkAppUpdate: "Güncellemeyi kontrol et",
+    about: "Hakkında",
     aboutEyebrow: "Program",
     aboutTitle: "TrakCut Hakkında",
     aboutVersion: "Sürüm",
-    aboutUpdate: "Update",
+    aboutUpdate: "Güncelleme",
     aboutOk: "Tamam",
-    aboutUpdateIdle: "Update kontrolü bekleniyor.",
+    aboutUpdateIdle: "Güncelleme kontrolü bekleniyor.",
     updatingEnzymes: "REBASE enzim verisi güncelleniyor...",
     enzymeUpdateDone: "Enzim verisi güncellendi; {count} enzim hazır.",
     enzymeUpdateError: "Enzim verisi güncellenemedi: {message}",
@@ -192,16 +194,35 @@ const translations = {
     appUpdateCurrent: "TrakCut güncel görünüyor. Sürüm: {version}",
     appUpdateAvailable: "Yeni TrakCut sürümü mevcut: {version}. Yayın adresi bağlandığında indirme/kurulum otomatikleştirilebilir.",
     appUpdateError: "Program güncellemesi kontrol edilemedi: {message}",
+    none: "yok",
+    unknown: "bilinmiyor",
     noLocation: "Konum verisi yok",
     noLocationTitle: "Genomik bölge sınıflaması için rsID tabanlı Ensembl konumu gerekir.",
+    optionalRegionTimeout: "Opsiyonel Ensembl bölge sorgusu zaman aşımına uğradı",
+    regionFetchFailed: "Ensembl bölge sınıflaması alınamadı",
     regionUnknown: "Bölge bulunamadı",
     regionCoding: "Ekzon (CDS)",
     regionExon: "Ekzon",
     regionUtr: "UTR",
     regionIntron: "İntron",
-    regionPromoter: "Promoter",
+    regionPromoter: "Promotör",
     regionIntergenic: "İntergenik",
+    sourceRegion: "Bölge {label}: {detail}",
+    sourceNcbi: "NCBI dbSNP aktif analiz {reference}>{alternate}; NCBI gözlenen {observed}; placement {reference}>{alternates}; ",
+    sourceEnsembl: "Ensembl alleller {alleles}; Ensembl REST live, {assembly} {region}, strand +1{regionSource}",
+    codingDetail: "{feature} kodlayan ekzon içinde",
+    utrDetail: "{feature} çevrilmeyen bölge içinde",
+    exonDetail: "{feature} ekzonu içinde",
+    regulatoryPromoterDetail: "{feature} Ensembl regulatory promoter anotasyonu",
+    transcriptNote: "; ayrıca {feature} transkript içinde anotasyon var",
+    promoterDetail: "{feature} TSS yukarısında {distance} bp{note}",
+    intronDetail: "{feature} gen/transkript içinde, ekzon/CDS/UTR dışında",
+    geneDistanceDetail: "{feature} genine {distance} bp mesafede",
+    nearbyGenePromoterMissing: "Yakın gen/promotör anotasyonu bulunamadı",
+    literatureRegionDetail: "Literatürde {notation} olarak geçiyor; Ensembl sınıflaması: {label}{detail}",
     geneNotFound: "Gen bulunamadı",
+    geneTitleLiterature: "PubMed/literatür adı: {name}",
+    geneTitleCombined: "Ensembl gen: {gene} | PubMed/literatür adı: {name}",
     pubmedUnavailable: "PubMed taranamadı",
     shortNameMissing: "Kısa ad bulunamadı",
     noPubmed: "PubMed kaydı yok",
@@ -210,7 +231,7 @@ const translations = {
     sequenceContext: "{count} bp lokal pencere",
     alleleSummary: "Dizi {display} | Analiz Ref {reference} / Alt {alternate}",
     initialEmpty: "Analiz için SNP dizisi veya rsID girin.",
-    noNatural: "Polimorfizmi ayıran doğal kesim bulunamadı. Mismatch tasarım sekmesindeki yapay seçenekler değerlendirilebilir.",
+    noNatural: "Polimorfizmi ayıran doğal kesim bulunamadı. Uyumsuz primer tasarımı sekmesindeki yapay seçenekler değerlendirilebilir.",
     noOneBase: "Ticari 1 baz önerisi bulunamadı.",
     noTwoBase: "Ticari 2 baz önerisi bulunamadı.",
     single: "Tekil",
@@ -228,11 +249,12 @@ const translations = {
     nonSnpExtraCut: "SNP dışı ek kesim",
     extraCutStarts: "Ek kesim başlangıçları: {positions}",
     noExtraCut: "SNP dışında ek kesim yok",
+    multiCutWarning: "Dikkat: bu enzim {length} bp pencerede SNP dışı {count} ek noktada da keser ({positions}). Jel paterni temiz ayırt edici olmayabilir.",
     allele: "{allele} alleli",
     snpBase: "SNP bazı",
     gelTitleSelected: "{enzyme} seçimi için sanal jel",
     gelTitleDefault: "Sanal PCR-RFLP jel simülasyonu",
-    ladder: "Ladder",
+    ladder: "Marker",
     urlTrimmed: "URL girdisi maksimum {count} karaktere kısaltıldı.",
   },
   en: {
@@ -298,6 +320,8 @@ const translations = {
     analyzing: "Analyzing...",
     analyzed: "{id} analyzed; {count} enzymes scanned ({source})",
     analysisError: "An error occurred during analysis",
+    noGrch38Match: "No GRCh38 chromosome mapping was found for {id}.",
+    singleBaseAllelesMissing: "At least two single-base alleles were not found for {id}.",
     rebaseError: "REBASE enzyme catalog could not be loaded: {status}",
     rebaseFallback: "REBASE could not be loaded temporarily; continuing with the fast panel.",
     enzymeSourceLocal: "Local fast panel",
@@ -320,8 +344,12 @@ const translations = {
     appUpdateCurrent: "TrakCut appears to be up to date. Version: {version}",
     appUpdateAvailable: "A new TrakCut version is available: {version}. Download/installation can be automated once the release feed is connected.",
     appUpdateError: "App update check failed: {message}",
+    none: "none",
+    unknown: "unknown",
     noLocation: "No location data",
     noLocationTitle: "An rsID-based Ensembl location is required for genomic region classification.",
+    optionalRegionTimeout: "Optional Ensembl region query timed out",
+    regionFetchFailed: "Ensembl region classification could not be loaded",
     regionUnknown: "Region not found",
     regionCoding: "Exon (CDS)",
     regionExon: "Exon",
@@ -329,7 +357,22 @@ const translations = {
     regionIntron: "Intron",
     regionPromoter: "Promoter",
     regionIntergenic: "Intergenic",
+    sourceRegion: "Region {label}: {detail}",
+    sourceNcbi: "NCBI dbSNP active analysis {reference}>{alternate}; NCBI observed {observed}; placement {reference}>{alternates}; ",
+    sourceEnsembl: "Ensembl alleles {alleles}; Ensembl REST live, {assembly} {region}, strand +1{regionSource}",
+    codingDetail: "{feature} within coding exon",
+    utrDetail: "{feature} within untranslated region",
+    exonDetail: "{feature} within exon",
+    regulatoryPromoterDetail: "{feature} Ensembl regulatory promoter annotation",
+    transcriptNote: "; also annotated within {feature} transcript",
+    promoterDetail: "{feature} {distance} bp upstream of TSS{note}",
+    intronDetail: "{feature} within gene/transcript, outside exon/CDS/UTR",
+    geneDistanceDetail: "{distance} bp from {feature} gene",
+    nearbyGenePromoterMissing: "No nearby gene/promoter annotation found",
+    literatureRegionDetail: "Reported in the literature as {notation}; Ensembl classification: {label}{detail}",
     geneNotFound: "Gene not found",
+    geneTitleLiterature: "PubMed/literature name: {name}",
+    geneTitleCombined: "Ensembl gene: {gene} | PubMed/literature name: {name}",
     pubmedUnavailable: "PubMed not scanned",
     shortNameMissing: "Short name not found",
     noPubmed: "No PubMed record",
@@ -356,6 +399,7 @@ const translations = {
     nonSnpExtraCut: "Non-SNP extra cut",
     extraCutStarts: "Extra cut starts: {positions}",
     noExtraCut: "No extra cut outside the SNP",
+    multiCutWarning: "Caution: this enzyme also cuts {count} non-SNP site(s) in the {length} bp window ({positions}). The gel pattern may not be cleanly discriminatory.",
     allele: "{allele} allele",
     snpBase: "SNP base",
     gelTitleSelected: "Virtual gel for {enzyme}",
@@ -426,6 +470,7 @@ function applyLanguage() {
   setSelectOptionText("#scanDepth", "1", t("depthOne"));
   setSelectOptionText("#scanDepth", "2", t("depthTwo"));
   setLabelTextForControl("enzymeSet", t("enzymeSet"));
+  setText("#enzymeSetLabelText", t("enzymeSet"));
   setSelectOptionText("#enzymeSet", "all", t("allRebase"));
   setSelectOptionText("#enzymeSet", "common", t("fastPanel"));
   const inputHelpDetail = document.querySelector("#inputHelpDetail");
@@ -1040,7 +1085,7 @@ async function fetchSnpFromEnsemblLive(rsId, flankSize) {
   const mapping = chooseBestMapping(variation.mappings || [], ncbi);
 
   if (!mapping) {
-    throw new Error(`${rsId} için GRCh38 kromozom eşleşmesi bulunamadı`);
+    throw new Error(t("noGrch38Match", { id: rsId }));
   }
 
   const displayedAlleles = parseAlleles(mapping.allele_string);
@@ -1051,7 +1096,7 @@ async function fetchSnpFromEnsemblLive(rsId, flankSize) {
     ? [ncbi.reference, activeAlternate]
     : displayedAlleles;
   if (alleles.length < 2) {
-    throw new Error(`${rsId} için en az iki tek baz allel bulunamadı`);
+    throw new Error(t("singleBaseAllelesMissing", { id: rsId }));
   }
 
   const start = mapping.start;
@@ -1066,7 +1111,7 @@ async function fetchSnpFromEnsemblLive(rsId, flankSize) {
   const regionPromise = withSoftTimeout(fetchFunctionalRegion(mapping), OPTIONAL_REMOTE_TIMEOUT_MS, {
     label: t("regionUnknown"),
     tone: "unknown",
-    detail: "Opsiyonel Ensembl bölge sorgusu zaman aşımına uğradı",
+    detail: t("optionalRegionTimeout"),
   });
   const [sequence, gene, literature, region] = await Promise.all([
     sequencePromise,
@@ -1078,7 +1123,17 @@ async function fetchSnpFromEnsemblLive(rsId, flankSize) {
   const left = sequence.slice(0, snpOffset).toUpperCase();
   const right = sequence.slice(snpOffset + 1).toUpperCase();
   const regionWithContext = regionWithLiteratureContext(region, literature);
-  const regionSource = regionWithContext?.detail ? `; Bölge ${regionWithContext.label}: ${regionWithContext.detail}` : "";
+  const regionSource = regionWithContext?.detail
+    ? `; ${t("sourceRegion", { label: regionWithContext.label, detail: regionWithContext.detail })}`
+    : "";
+  const ncbiSource = ncbi
+    ? t("sourceNcbi", {
+        reference: ncbi.reference,
+        alternate: activeAlternate,
+        observed: displayAlleleText(ncbiObservedAlleles),
+        alternates: ncbi.alternates.join("/"),
+      })
+    : "";
 
   return {
     id: variation.name || rsId,
@@ -1090,7 +1145,12 @@ async function fetchSnpFromEnsemblLive(rsId, flankSize) {
     alternateAlleles: ncbi?.alternates || alleles.slice(1),
     activeAlternateAllele: activeAlternate || alleles[1],
     literature,
-    source: `${ncbi ? `NCBI dbSNP aktif analiz ${ncbi.reference}>${activeAlternate}; NCBI gözlenen ${displayAlleleText(ncbiObservedAlleles)}; placement ${ncbi.reference}>${ncbi.alternates.join("/")}; ` : ""}Ensembl alleller ${displayedAlleles.join("/")}; Ensembl REST live, ${mapping.assembly_name} ${mapping.seq_region_name}:${leftStart}..${rightEnd}, strand +1${regionSource}`,
+    source: `${ncbiSource}${t("sourceEnsembl", {
+      alleles: displayedAlleles.join("/"),
+      assembly: mapping.assembly_name,
+      region: `${mapping.seq_region_name}:${leftStart}..${rightEnd}`,
+      regionSource,
+    })}`,
     flankLeft: left,
     flankRight: right,
   };
@@ -1188,7 +1248,7 @@ function parseAlleles(alleleString) {
 }
 
 function displayAlleleText(alleles) {
-  return alleles?.length ? alleles.join("/") : "yok";
+  return alleles?.length ? alleles.join("/") : t("none");
 }
 
 async function fetchGeneName(mapping) {
@@ -1214,9 +1274,9 @@ async function fetchGeneName(mapping) {
       return bestGene.external_name;
     }
 
-    return "Gen bulunamadı";
+    return t("geneNotFound");
   } catch {
-    return "Gen bulunamadı";
+    return t("geneNotFound");
   }
 }
 
@@ -1254,9 +1314,9 @@ async function fetchFunctionalRegion(mapping) {
     return classifyFunctionalRegion(pointFeatures, nearbyGenes, position);
   } catch {
     return {
-      label: "Bölge bulunamadı",
+      label: t("regionUnknown"),
       tone: "unknown",
-      detail: "Ensembl bölge sınıflaması alınamadı",
+      detail: t("regionFetchFailed"),
     };
   }
 }
@@ -1289,28 +1349,31 @@ function classifyFunctionalRegion(pointFeatures, nearbyGenes, position) {
   const regionGeneName = featureDisplayName(overlappingGene || bestFunctionalFeature(nearbyGenes, position));
   const cdsFeature = bestFunctionalFeature(featuresOfType(pointFeatures, "cds", position), position);
   if (cdsFeature) {
+    const feature = featureDisplayName(cdsFeature, regionGeneName);
     return {
-      label: "Ekzon (CDS)",
+      label: t("regionCoding"),
       tone: "coding",
-      detail: `${featureDisplayName(cdsFeature, regionGeneName)} kodlayan ekzon içinde`,
+      detail: t("codingDetail", { feature }),
     };
   }
 
   const utrFeature = bestFunctionalFeature(featuresOfType(pointFeatures, "utr", position), position);
   if (utrFeature) {
+    const feature = featureDisplayName(utrFeature, regionGeneName);
     return {
-      label: "UTR",
+      label: t("regionUtr"),
       tone: "utr",
-      detail: `${featureDisplayName(utrFeature, regionGeneName)} çevrilmeyen bölge içinde`,
+      detail: t("utrDetail", { feature }),
     };
   }
 
   const exonFeature = bestFunctionalFeature(featuresOfType(pointFeatures, "exon", position), position);
   if (exonFeature) {
+    const feature = featureDisplayName(exonFeature, regionGeneName);
     return {
-      label: "Ekzon",
+      label: t("regionExon"),
       tone: "exon",
-      detail: `${featureDisplayName(exonFeature, regionGeneName)} ekzonu içinde`,
+      detail: t("exonDetail", { feature }),
     };
   }
 
@@ -1324,48 +1387,52 @@ function classifyFunctionalRegion(pointFeatures, nearbyGenes, position) {
     position,
   );
   if (regulatoryPromoter) {
+    const feature = featureDisplayName(regulatoryPromoter, regionGeneName);
     return {
-      label: "Promoter",
+      label: t("regionPromoter"),
       tone: "promoter",
-      detail: `${featureDisplayName(regulatoryPromoter, regionGeneName)} Ensembl regulatory promoter anotasyonu`,
+      detail: t("regulatoryPromoterDetail", { feature }),
     };
   }
 
   const promoterGene = bestPromoterGene(nearbyGenes, position);
   if (promoterGene) {
     const transcriptFeature = bestFunctionalFeature(featuresOfType(pointFeatures, "transcript", position), position);
+    const feature = featureDisplayName(promoterGene);
     const transcriptNote = transcriptFeature
-      ? `; ayrıca ${featureDisplayName(transcriptFeature, regionGeneName)} transkript içinde anotasyon var`
+      ? t("transcriptNote", { feature: featureDisplayName(transcriptFeature, regionGeneName) })
       : "";
     return {
-      label: "Promoter",
+      label: t("regionPromoter"),
       tone: "promoter",
-      detail: `${featureDisplayName(promoterGene)} TSS upstream ${promoterDistance(promoterGene, position)} bp${transcriptNote}`,
+      detail: t("promoterDetail", { feature, distance: promoterDistance(promoterGene, position), note: transcriptNote }),
     };
   }
 
   const transcriptFeature = bestFunctionalFeature(featuresOfType(pointFeatures, "transcript", position), position);
   if (transcriptFeature || overlappingGene) {
+    const feature = featureDisplayName(transcriptFeature || overlappingGene, regionGeneName);
     return {
-      label: "İntron",
+      label: t("regionIntron"),
       tone: "intron",
-      detail: `${featureDisplayName(transcriptFeature || overlappingGene, regionGeneName)} gen/transkript içinde, ekzon/CDS/UTR dışında`,
+      detail: t("intronDetail", { feature }),
     };
   }
 
   const nearestGene = bestFunctionalFeature(nearbyGenes, position);
   if (nearestGene) {
+    const feature = featureDisplayName(nearestGene);
     return {
-      label: "İntergenik",
+      label: t("regionIntergenic"),
       tone: "intergenic",
-      detail: `${featureDisplayName(nearestGene)} genine ${geneDistance(nearestGene, position)} bp mesafede`,
+      detail: t("geneDistanceDetail", { feature, distance: geneDistance(nearestGene, position) }),
     };
   }
 
   return {
-    label: "İntergenik",
+    label: t("regionIntergenic"),
     tone: "intergenic",
-    detail: "Yakın gen/promoter anotasyonu bulunamadı",
+    detail: t("nearbyGenePromoterMissing"),
   };
 }
 
@@ -1376,9 +1443,13 @@ function regionWithLiteratureContext(region, literature) {
   }
 
   return {
-    label: "Promoter",
+    label: t("regionPromoter"),
     tone: "promoter",
-    detail: `Literatürde ${promoterNotation.notation} olarak geçiyor; Ensembl sınıflaması: ${region?.label || "bilinmiyor"}${region?.detail ? ` (${region.detail})` : ""}`,
+    detail: t("literatureRegionDetail", {
+      notation: promoterNotation.notation,
+      label: region?.label || t("unknown"),
+      detail: region?.detail ? ` (${region.detail})` : "",
+    }),
   };
 }
 
@@ -1628,7 +1699,11 @@ function resultForCut(enzyme, allele, motifPosition, sequenceLength, type, seque
     cutPaletteClass: `cut-palette-${paletteIndex(`${enzyme.name}-${enzyme.motif}`)}`,
     warningClass: nonSnpCuts.length ? "multi-cut-warning" : "",
     warningText: nonSnpCuts.length
-      ? `Dikkat: bu enzim ${sequenceLength} bp pencerede SNP dışı ${nonSnpCuts.length} ek noktada da keser (${nonSnpCuts.map((position) => position + 1).join(", ")}). Jel paterni temiz ayırt edici olmayabilir.`
+      ? t("multiCutWarning", {
+          length: sequenceLength,
+          count: nonSnpCuts.length,
+          positions: nonSnpCuts.map((position) => position + 1).join(", "),
+        })
       : "",
     priority: enzyme.priority || 0,
     commercial: Boolean(enzyme.commercial),
@@ -1952,17 +2027,17 @@ function geneDisplayTitle(snp) {
   const gene = snp.gene || t("geneNotFound");
   const literatureName = literatureGeneName(snp.literature, gene);
   if (isGeneNotFound(gene) && literatureName) {
-    return `PubMed/literatür adı: ${literatureName}`;
+    return t("geneTitleLiterature", { name: literatureName });
   }
   if (!literatureName) {
     return "";
   }
-  return `Ensembl gen: ${gene} | PubMed/literatür adı: ${literatureName}`;
+  return t("geneTitleCombined", { gene, name: literatureName });
 }
 
 function isGeneNotFound(gene) {
-  return normalizeNameForComparison(gene) === normalizeNameForComparison("Gen bulunamadı") ||
-    normalizeNameForComparison(gene) === normalizeNameForComparison("Gene not found");
+  return normalizeNameForComparison(gene) === normalizeNameForComparison(translations.tr.geneNotFound) ||
+    normalizeNameForComparison(gene) === normalizeNameForComparison(translations.en.geneNotFound);
 }
 
 function literatureGeneName(literature, gene) {
@@ -2001,7 +2076,7 @@ function literatureTitle(literature) {
 function renderNatural(results) {
   const body = document.querySelector("#naturalResults");
   if (!results.length) {
-    body.innerHTML = `<tr><td class="empty-row" colspan="7">Polimorfizmi ayıran doğal kesim bulunamadı. Mismatch tasarım sekmesindeki yapay seçenekler değerlendirilebilir.</td></tr>`;
+    body.innerHTML = `<tr><td class="empty-row" colspan="7">${t("noNatural")}</td></tr>`;
     return;
   }
 
