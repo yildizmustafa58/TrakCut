@@ -34,6 +34,12 @@ npm start
 
 Hosting ortami `PORT` degiskeni verirse uygulama onu otomatik kullanir. Vermezse varsayilan port `4173` olur.
 
+## GitHub + Render Icin Onemli Not
+
+GitHub'a `.zip` dosyasini tek dosya olarak yuklemeyin. Zip'i once cikarin; icindeki `index.html`, `app.js`, `styles.css`, `server.js`, `package.json`, `render.yaml` ve `assets/` klasorunu GitHub repository kok dizinine yukleyin.
+
+Render eski gorunumu gostermeye devam ederse Render panelinden `Manual Deploy > Clear build cache & deploy` secenegini kullanin. Bu surumde `app.js`, `styles.css` ve logo linklerine surum etiketi eklendi; bu nedenle yeni deploy sonrasi tarayici eski dosyalari kullanmamali.
+
 ## Render Free Hiz Ayari
 
 Render ucretsiz web servisleri bir sure trafik almazsa uykuya gecebilir. Bu pakette Render icin hiz iyilestirmeleri hazirdir:
