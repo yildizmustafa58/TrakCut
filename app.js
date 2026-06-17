@@ -88,6 +88,7 @@ const PROMOTER_WINDOW_BP = 2000;
 const OPTIONAL_REMOTE_TIMEOUT_MS = 6000;
 const FEATURE_REMOTE_TIMEOUT_MS = 5000;
 const CRITICAL_REMOTE_TIMEOUT_MS = 12000;
+const RARE_ALLELE_PERCENT_THRESHOLD = 1;
 const MAX_SNP_INPUT_LENGTH = 1000;
 const SNP_INPUT_AUTOGROW_CHAR_LIMIT = 180;
 const EMPTY_INPUT_MESSAGE = "SNP dizisi veya rsID girin.";
@@ -230,6 +231,9 @@ const translations = {
     localUserSequence: "Kullanıcı dizisi",
     sequenceContext: "{count} bp lokal pencere",
     alleleSummary: "Dizi {display} | Analiz Ref {reference} / Alt {alternate}",
+    frequencyMissing: "NCBI global frekans yok",
+    frequencyRare: "NCBI global frekans <{threshold}%; düşük/nadir allel",
+    frequencySource: "NCBI global frekans kaynağı: {source}; {count}/{total}",
     initialEmpty: "Analiz için SNP dizisi veya rsID girin.",
     noNatural: "Polimorfizmi ayıran doğal kesim bulunamadı. Uyumsuz primer tasarımı sekmesindeki yapay seçenekler değerlendirilebilir.",
     noOneBase: "Ticari 1 baz önerisi bulunamadı.",
@@ -380,6 +384,9 @@ const translations = {
     localUserSequence: "User sequence",
     sequenceContext: "{count} bp local window",
     alleleSummary: "Sequence {display} | Analysis Ref {reference} / Alt {alternate}",
+    frequencyMissing: "No NCBI global frequency",
+    frequencyRare: "NCBI global frequency <{threshold}%; low/rare allele",
+    frequencySource: "NCBI global frequency source: {source}; {count}/{total}",
     initialEmpty: "Enter an SNP sequence or rsID for analysis.",
     noNatural: "No natural polymorphism-discriminating digest was found. Artificial options in the mismatch design tabs can be evaluated.",
     noOneBase: "No commercial 1-base candidate was found.",
@@ -1145,6 +1152,7 @@ async function fetchSnpFromEnsemblLive(rsId, flankSize) {
     referenceAllele: ncbi?.reference || alleles[0],
     alternateAlleles: analysisAlternates,
     activeAlternateAllele: analysisAlternates.join("/") || alleles[1],
+    alleleFrequencies: ncbi?.alleleFrequencies || null,
     literature,
     source: `${ncbiSource}${t("sourceEnsembl", {
       alleles: displayedAlleles.join("/"),
@@ -2008,19 +2016,63 @@ function dedupeEngineered(results) {
   });
 }
 
+function alleleListHtml(alleles, frequencyModel) {
+  return (alleles || [])
+    .map((allele) => alleleWithFrequencyHtml(allele, frequencyModel))
+    .join(" / ");
+}
+
+function alleleWithFrequencyHtml(allele, frequencyModel) {
+  const normalizedAllele = String(allele || "").toUpperCase();
+  const entry = frequencyModel?.values?.[normalizedAllele];
+  const percent = Number(entry?.percent);
+  const hasFrequency = Number.isFinite(percent);
+  const isRare = hasFrequency && percent < RARE_ALLELE_PERCENT_THRESHOLD;
+  const classes = ["allele-frequency"];
+  if (!hasFrequency) classes.push("is-missing");
+  if (isRare) classes.push("is-rare");
+
+  const percentLabel = hasFrequency ? formatFrequencyPercent(percent) : "—";
+  const title = hasFrequency
+    ? [
+        t("frequencySource", {
+          source: frequencyModel.source || "NCBI",
+          count: formatCount(entry.count),
+          total: formatCount(entry.total),
+        }),
+        isRare ? t("frequencyRare", { threshold: RARE_ALLELE_PERCENT_THRESHOLD }) : "",
+      ].filter(Boolean).join("; ")
+    : t("frequencyMissing");
+
+  return `<span class="${classes.join(" ")}" title="${escapeHtml(title)}"><span class="allele-base">${escapeHtml(normalizedAllele)}</span> <span class="allele-percent">(${escapeHtml(percentLabel)})</span></span>`;
+}
+
+function formatFrequencyPercent(percent) {
+  if (percent > 0 && percent < 0.01) {
+    return "<0.01%";
+  }
+  const digits = percent < 1 ? 2 : 1;
+  return `${percent.toFixed(digits).replace(/\.0$/, "")}%`;
+}
+
+function formatCount(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number.toLocaleString() : "—";
+}
+
 function renderSnp(snp) {
   document.querySelector("#snpTitle").textContent = snp.id;
   const geneName = document.querySelector("#geneName");
   geneName.textContent = geneDisplayText(snp);
   geneName.title = geneDisplayTitle(snp);
   renderRegion(snp.region);
-  document.querySelector("#alleles").textContent = snp.referenceAllele
+  document.querySelector("#alleles").innerHTML = snp.referenceAllele
     ? t("alleleSummary", {
-        display: snp.displayAlleles.join("/"),
-        reference: snp.referenceAllele,
-        alternate: snp.activeAlternateAllele,
+        display: alleleListHtml(snp.displayAlleles || snp.alleles, snp.alleleFrequencies),
+        reference: alleleWithFrequencyHtml(snp.referenceAllele, snp.alleleFrequencies),
+        alternate: alleleListHtml(snp.alternateAlleles || snp.alleles.slice(1), snp.alleleFrequencies),
       })
-    : snp.alleles.join(" / ");
+    : alleleListHtml(snp.alleles, snp.alleleFrequencies);
   document.querySelector("#literatureName").textContent = literatureText(snp.literature);
   document.querySelector("#literatureName").title = literatureTitle(snp.literature);
   document.querySelector("#contextLength").textContent = t("sequenceContext", { count: snp.flankLeft.length + snp.flankRight.length + 1 });

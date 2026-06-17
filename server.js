@@ -436,6 +436,7 @@ function parseNcbiAlleles(json) {
   const reference = spdis.find((spdi) => spdi.deleted_sequence === spdi.inserted_sequence)?.deleted_sequence;
   const alternates = [...new Set(spdis.filter((spdi) => spdi.inserted_sequence !== reference).map((spdi) => spdi.inserted_sequence))];
   const observedAlleles = parseNcbiObservedAlleles(json, reference);
+  const alleleFrequencies = parseNcbiGlobalFrequencies(json);
   const activeAlternates = observedAlleles.filter((allele) => allele !== reference && alternates.includes(allele));
   const chromosome = chromosomeFromRefSeq(placement.seq_id);
 
@@ -449,6 +450,7 @@ function parseNcbiAlleles(json) {
     alternates,
     activeAlternates: activeAlternates.length ? activeAlternates : alternates,
     observedAlleles: observedAlleles.length ? observedAlleles : [reference, ...alternates],
+    alleleFrequencies,
     alleles: [reference, ...alternates],
     seqId: placement.seq_id,
     chromosome,
@@ -456,6 +458,66 @@ function parseNcbiAlleles(json) {
     position1: spdis[0].position + 1,
     assembly: placement.placement_annot?.seq_id_traits_by_assembly?.[0]?.assembly_name || "NCBI RefSeq",
   };
+}
+
+function parseNcbiGlobalFrequencies(json) {
+  const studies = new Map();
+  (json.primary_snapshot_data?.allele_annotations || []).forEach((annotation) => {
+    (annotation.frequency || []).forEach((frequency) => {
+      const allele = frequency.observation?.inserted_sequence;
+      const count = Number(frequency.allele_count || 0);
+      if (!/^[ACGT]$/.test(allele) || count <= 0) {
+        return;
+      }
+
+      const study = String(frequency.study_name || frequency.study || "NCBI frequency").trim();
+      if (!studies.has(study)) {
+        studies.set(study, { source: study, counts: new Map(), explicitTotal: 0 });
+      }
+
+      const group = studies.get(study);
+      group.counts.set(allele, Math.max(group.counts.get(allele) || 0, count));
+      const total = Number(frequency.total_count || frequency.total || 0);
+      if (total > group.explicitTotal) {
+        group.explicitTotal = total;
+      }
+    });
+  });
+
+  const candidates = [...studies.values()]
+    .map((group) => {
+      const inferredTotal = [...group.counts.values()].reduce((sum, count) => sum + count, 0);
+      const total = group.explicitTotal || inferredTotal;
+      const values = {};
+      group.counts.forEach((count, allele) => {
+        values[allele] = {
+          count,
+          total,
+          percent: total > 0 ? (count / total) * 100 : null,
+        };
+      });
+      return {
+        source: group.source,
+        total,
+        values,
+        score: frequencySourceScore(group.source, total, group.counts.size),
+      };
+    })
+    .filter((candidate) => candidate.total > 0 && Object.keys(candidate.values).length > 0)
+    .sort((a, b) => b.score - a.score || b.total - a.total || a.source.localeCompare(b.source));
+
+  return candidates[0] || { source: "", total: 0, values: {} };
+}
+
+function frequencySourceScore(source, total, alleleCount) {
+  const label = String(source || "").toUpperCase();
+  let score = Math.min(total, 1_000_000) / 1_000_000;
+  if (alleleCount >= 2) score += 1;
+  if (label.includes("ALFA")) score += 10;
+  if (label.includes("TOTAL") || label.includes("GLOBAL")) score += 6;
+  if (label.includes("1000GENOMES") || label.includes("1000 GENOMES")) score += 3;
+  if (label.includes("GNOMAD")) score += 2;
+  return score;
 }
 
 function parseNcbiObservedAlleles(json, reference) {

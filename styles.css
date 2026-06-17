@@ -1027,6 +1027,34 @@ dd {
   overflow-wrap: anywhere;
 }
 
+.allele-frequency {
+  display: inline-flex;
+  gap: 4px;
+  align-items: baseline;
+  white-space: nowrap;
+}
+
+.allele-frequency .allele-percent {
+  color: #58706a;
+  font-weight: 750;
+}
+
+.allele-frequency.is-rare,
+.allele-frequency.is-missing {
+  color: #8a5b5b;
+}
+
+.allele-frequency.is-rare .allele-base,
+.allele-frequency.is-missing .allele-base {
+  text-decoration: line-through;
+  text-decoration-color: #b43b3b;
+  text-decoration-thickness: 2px;
+}
+
+.allele-frequency.is-missing .allele-percent {
+  color: #8a5b5b;
+}
+
 .region-pill {
   justify-self: end;
   display: inline-flex;
