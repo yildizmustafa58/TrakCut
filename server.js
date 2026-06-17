@@ -500,21 +500,31 @@ function parseNcbiGlobalFrequencies(json) {
         source: group.source,
         total,
         values,
+        isTotal: isTotalFrequencySource(group.source),
         score: frequencySourceScore(group.source, total, group.counts.size),
       };
     })
     .filter((candidate) => candidate.total > 0 && Object.keys(candidate.values).length > 0)
-    .sort((a, b) => b.score - a.score || b.total - a.total || a.source.localeCompare(b.source));
+    .sort((a, b) =>
+      Number(b.isTotal) - Number(a.isTotal) ||
+      b.total - a.total ||
+      b.score - a.score ||
+      a.source.localeCompare(b.source));
 
   return candidates[0] || { source: "", total: 0, values: {} };
+}
+
+function isTotalFrequencySource(source) {
+  return /\bTOTAL\b/i.test(String(source || ""));
 }
 
 function frequencySourceScore(source, total, alleleCount) {
   const label = String(source || "").toUpperCase();
   let score = Math.min(total, 1_000_000) / 1_000_000;
   if (alleleCount >= 2) score += 1;
-  if (label.includes("ALFA")) score += 10;
-  if (label.includes("TOTAL") || label.includes("GLOBAL")) score += 6;
+  if (label.includes("TOTAL")) score += 10;
+  if (label.includes("GLOBAL")) score += 6;
+  if (label.includes("ALFA")) score += 4;
   if (label.includes("1000GENOMES") || label.includes("1000 GENOMES")) score += 3;
   if (label.includes("GNOMAD")) score += 2;
   return score;

@@ -231,9 +231,9 @@ const translations = {
     localUserSequence: "Kullanıcı dizisi",
     sequenceContext: "{count} bp lokal pencere",
     alleleSummary: "Dizi {display} | Analiz Ref {reference} / Alt {alternate}",
-    frequencyMissing: "NCBI global frekans yok",
-    frequencyRare: "NCBI global frekans <{threshold}%; düşük/nadir allel",
-    frequencySource: "NCBI global frekans kaynağı: {source}; {count}/{total}",
+    frequencyMissing: "NCBI Total frekans yok",
+    frequencyRare: "NCBI Total frekans <{threshold}%; düşük/nadir allel",
+    frequencySource: "NCBI Total frekans kaynağı: {source}; {count}/{total}",
     initialEmpty: "Analiz için SNP dizisi veya rsID girin.",
     noNatural: "Polimorfizmi ayıran doğal kesim bulunamadı. Uyumsuz primer tasarımı sekmesindeki yapay seçenekler değerlendirilebilir.",
     noOneBase: "Ticari 1 baz önerisi bulunamadı.",
@@ -384,9 +384,9 @@ const translations = {
     localUserSequence: "User sequence",
     sequenceContext: "{count} bp local window",
     alleleSummary: "Sequence {display} | Analysis Ref {reference} / Alt {alternate}",
-    frequencyMissing: "No NCBI global frequency",
-    frequencyRare: "NCBI global frequency <{threshold}%; low/rare allele",
-    frequencySource: "NCBI global frequency source: {source}; {count}/{total}",
+    frequencyMissing: "No NCBI Total frequency",
+    frequencyRare: "NCBI Total frequency <{threshold}%; low/rare allele",
+    frequencySource: "NCBI Total frequency source: {source}; {count}/{total}",
     initialEmpty: "Enter an SNP sequence or rsID for analysis.",
     noNatural: "No natural polymorphism-discriminating digest was found. Artificial options in the mismatch design tabs can be evaluated.",
     noOneBase: "No commercial 1-base candidate was found.",
@@ -2032,7 +2032,7 @@ function alleleWithFrequencyHtml(allele, frequencyModel) {
   if (!hasFrequency) classes.push("is-missing");
   if (isRare) classes.push("is-rare");
 
-  const percentLabel = hasFrequency ? formatFrequencyPercent(percent) : "—";
+  const percentLabel = hasFrequency ? formatFrequencyPercent(percent) : "-%";
   const title = hasFrequency
     ? [
         t("frequencySource", {
@@ -2294,6 +2294,102 @@ function resultTypeText(value) {
   return value === "Ayırt edici" ? t("discriminatory") : value;
 }
 
+function alleleFrequencyPercent(allele, snp = currentState?.snp) {
+  const percent = Number(snp?.alleleFrequencies?.values?.[String(allele || "").toUpperCase()]?.percent);
+  return Number.isFinite(percent) ? percent : -Infinity;
+}
+
+function compareByAlleleFrequency(left, right) {
+  const leftPercent = alleleFrequencyPercent(left.allele);
+  const rightPercent = alleleFrequencyPercent(right.allele);
+  const leftMissing = !Number.isFinite(leftPercent);
+  const rightMissing = !Number.isFinite(rightPercent);
+  if (leftMissing !== rightMissing) {
+    return leftMissing ? 1 : -1;
+  }
+  if (!leftMissing && rightPercent !== leftPercent) {
+    return rightPercent - leftPercent;
+  }
+  return String(left.allele || "").localeCompare(String(right.allele || ""));
+}
+
+function groupNaturalResults(results) {
+  const groups = new Map();
+  results.forEach((result) => {
+    const key = [
+      result.enzyme,
+      result.motif,
+      result.isomerText || "",
+      result.supplierText || "",
+      result.supplierCodes?.join(",") || "",
+    ].join("|");
+    if (!groups.has(key)) {
+      groups.set(key, {
+        representative: result,
+        results: [],
+      });
+    }
+    groups.get(key).results.push(result);
+  });
+  return [...groups.values()].map((group) => {
+    group.results.sort(compareByAlleleFrequency);
+    group.representative = group.results[0] || group.representative;
+    return group;
+  });
+}
+
+function naturalGroupClasses(group) {
+  const representative = group.representative;
+  const classes = [
+    representative.isomerClass,
+    group.results.some((result) => result.warningClass) ? "multi-cut-warning" : "",
+    representative.cutPaletteClass,
+  ];
+  return classes.filter(Boolean).join(" ");
+}
+
+function naturalGroupTitle(group) {
+  return [...new Set(group.results.flatMap((result) => [result.warningText, result.matchExplanation].filter(Boolean)))]
+    .join("\n");
+}
+
+function naturalGroupAllelesHtml(group) {
+  const alleles = [...new Set(group.results.map((result) => result.allele))];
+  return `<div class="allele-tag-list">${alleles
+    .map((allele, index) => `${index ? '<span class="allele-separator">/</span>' : ""}<span class="tag">${escapeHtml(allele)}</span>`)
+    .join("")}</div>`;
+}
+
+function naturalGroupMatchHtml(group) {
+  const matches = [...new Set(group.results.map((result) => result.highlightedSegment).filter(Boolean))];
+  if (!matches.length) {
+    return "-";
+  }
+  if (matches.length <= 2) {
+    return matches.map((match) => escapeHtml(match)).join(" / ");
+  }
+  return `${matches.length} ${t("thMatch").toLowerCase()}`;
+}
+
+function naturalGroupDetailHtml(group) {
+  return `<div class="allele-detail-stack">${group.results
+    .map(
+      (result) => `<section class="allele-detail-card ${[result.warningClass, result.cutPaletteClass].filter(Boolean).join(" ")}">
+        <div class="allele-detail-title">
+          <span class="tag">${escapeHtml(t("allele", { allele: result.allele }))}</span>
+          <strong>${escapeHtml(result.enzyme)} ${escapeHtml(result.motif)}</strong>
+        </div>
+        <div class="detail-grid">
+          <span><strong>${t("type")}</strong>${resultTypeText(result.type)}${result.warningText ? `<span class="warning-chip">${t("extraCut")}</span>` : ""}</span>
+          <span><strong>${t("position")}</strong>${result.position}</span>
+          <span><strong>${t("windowFragments")}</strong>${result.fragments.join(" bp / ")} bp</span>
+        </div>
+        ${naturalCutSequenceMap(result, currentState?.snp)}
+      </section>`,
+    )
+    .join("")}</div>`;
+}
+
 function renderNatural(results) {
   const body = document.querySelector("#naturalResults");
   if (!results.length) {
@@ -2301,39 +2397,54 @@ function renderNatural(results) {
     return;
   }
 
-  body.innerHTML = results
+  const groups = groupNaturalResults(results);
+  body.innerHTML = groups
     .map(
-      (result, index) => `<tr class="${[result.isomerClass, result.warningClass, result.cutPaletteClass].filter(Boolean).join(" ")}" title="${result.warningText || ""}">
-        <td><strong>${result.enzyme}</strong></td>
-        <td>${result.motif}</td>
+      (group, index) => {
+        const result = group.representative;
+        const rowClass = naturalGroupClasses(group);
+        const title = naturalGroupTitle(group);
+        const detailId = `natural-detail-${index}`;
+        return `<tr class="natural-group-row ${rowClass}" title="${escapeHtml(title)}" data-detail-id="${detailId}">
+        <td><strong>${escapeHtml(result.enzyme)}</strong>${group.results.length > 1 ? `<span class="group-count-chip">${group.results.length}</span>` : ""}</td>
+        <td>${escapeHtml(result.motif)}</td>
         <td>${isomerBadge(result)}</td>
-        <td><span class="tag">${result.allele}</span></td>
+        <td>${naturalGroupAllelesHtml(group)}</td>
         <td>${supplierBadge(result)}</td>
-        <td title="${result.matchExplanation}">${result.highlightedSegment || "-"}</td>
-        <td><button class="detail-toggle" type="button" data-detail-id="natural-detail-${index}">${t("open")}</button></td>
+        <td title="${escapeHtml(title)}">${naturalGroupMatchHtml(group)}</td>
+        <td><button class="detail-toggle" type="button" data-detail-id="${detailId}" aria-expanded="false">${t("open")}</button></td>
       </tr>
-      <tr class="detail-row ${[result.isomerClass, result.warningClass, result.cutPaletteClass].filter(Boolean).join(" ")}" id="natural-detail-${index}" hidden>
+      <tr class="detail-row ${rowClass}" id="${detailId}" hidden>
         <td colspan="7">
-          <div class="detail-grid">
-            <span><strong>${t("type")}</strong>${resultTypeText(result.type)}${result.warningText ? `<span class="warning-chip">${t("extraCut")}</span>` : ""}</span>
-            <span><strong>${t("position")}</strong>${result.position}</span>
-            <span><strong>${t("windowFragments")}</strong>${result.fragments.join(" bp / ")} bp</span>
-          </div>
-          ${naturalCutSequenceMap(result, currentState?.snp)}
+          ${naturalGroupDetailHtml(group)}
         </td>
-      </tr>`,
+      </tr>`;
+      },
     )
     .join("");
 
+  const toggleDetail = (detailId, button) => {
+    const detailRow = document.getElementById(detailId);
+    if (!detailRow) {
+      return;
+    }
+    const isOpening = detailRow.hidden;
+    detailRow.hidden = !isOpening;
+    const toggleButton = button || body.querySelector(`.detail-toggle[data-detail-id="${detailId}"]`);
+    if (toggleButton) {
+      toggleButton.textContent = isOpening ? t("close") : t("open");
+      toggleButton.setAttribute("aria-expanded", String(isOpening));
+    }
+  };
+
+  body.querySelectorAll(".natural-group-row").forEach((row) => {
+    row.addEventListener("click", () => toggleDetail(row.dataset.detailId));
+  });
+
   body.querySelectorAll(".detail-toggle").forEach((button) => {
-    button.addEventListener("click", () => {
-      const detailRow = document.getElementById(button.dataset.detailId);
-      if (!detailRow) {
-        return;
-      }
-      const isOpening = detailRow.hidden;
-      detailRow.hidden = !isOpening;
-      button.textContent = isOpening ? t("close") : t("open");
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      toggleDetail(button.dataset.detailId, button);
     });
   });
 }
