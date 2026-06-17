@@ -531,7 +531,7 @@ function parseNcbiAlfaTotalGlobalFrequencies(html) {
   totalGlobalRows
     .filter((row) => row.sampleSize === maxSampleSize)
     .forEach((row) => {
-      [row.refAllele, row.altAllele].forEach((entry) => {
+      [...row.refAlleles, ...row.altAlleles].forEach((entry) => {
         if (!entry || !/^[ACGT]$/.test(entry.allele) || !Number.isFinite(entry.ratio)) {
           return;
         }
@@ -548,7 +548,7 @@ function parseNcbiAlfaTotalGlobalFrequencies(html) {
   }
 
   return {
-    source: "NCBI ALFA Total Global",
+    source: "NCBI Total Global",
     total: maxSampleSize,
     values,
   };
@@ -566,26 +566,18 @@ function parseNcbiPopfreqRow(rowHtml) {
     population: cells[0],
     group: cells[1],
     sampleSize: Number(cells[2].replace(/[^\d]/g, "")) || 0,
-    refAllele: parseNcbiAlleleRatio(cells[3]),
-    altAllele: parseNcbiAlleleRatio(cells[4]),
+    refAlleles: parseNcbiAlleleRatios(cells[3]),
+    altAlleles: parseNcbiAlleleRatios(cells[4]),
   };
 }
 
-function parseNcbiAlleleRatio(text) {
-  const match = /^([ACGT])\s*=\s*([0-9]*\.?[0-9]+)$/i.exec(String(text || "").trim());
-  if (!match) {
-    return null;
-  }
-
-  const ratio = Number(match[2]);
-  if (!Number.isFinite(ratio)) {
-    return null;
-  }
-
-  return {
-    allele: match[1].toUpperCase(),
-    ratio,
-  };
+function parseNcbiAlleleRatios(text) {
+  return [...String(text || "").matchAll(/\b([ACGT])\s*=\s*([0-9]*\.?[0-9]+)\b/gi)]
+    .map((match) => ({
+      allele: match[1].toUpperCase(),
+      ratio: Number(match[2]),
+    }))
+    .filter((entry) => Number.isFinite(entry.ratio));
 }
 
 function cleanHtmlCell(text) {
