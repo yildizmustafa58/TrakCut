@@ -13,6 +13,7 @@ const rebaseUrl = "http://rebase.neb.com/rebase/emboss_e.txt";
 const rebaseType2Url = "http://rebase.neb.com/rebase/type2.txt";
 const rebaseSuppliersUrl = "http://rebase.neb.com/rebase/emboss_s.txt";
 const ncbiRefsnpBaseUrl = "https://api.ncbi.nlm.nih.gov/variation/v0/refsnp/";
+const ncbiSnpPageBaseUrl = "https://www.ncbi.nlm.nih.gov/snp/rs";
 const pubmedSearchBaseUrl = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi";
 const pubmedFetchBaseUrl = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi";
 const bundledEnzymeCachePath = path.join(root, "assets", "rebase-enzymes.json");
@@ -344,8 +345,7 @@ async function serveNcbiRefsnp(request, response) {
     if (!ncbiCache.has(rsNumber)) {
       ncbiCache.set(
         rsNumber,
-        fetchText(`${ncbiRefsnpBaseUrl}${rsNumber}`)
-          .then((text) => parseNcbiAlleles(JSON.parse(text)))
+        fetchNcbiAlleleModel(rsNumber)
           .catch((error) => {
             ncbiCache.delete(rsNumber);
             throw error;
@@ -363,6 +363,18 @@ async function serveNcbiRefsnp(request, response) {
     response.writeHead(502, { ...securityHeaders, "Content-Type": "application/json; charset=utf-8" });
     response.end(JSON.stringify({ error: error.message }));
   }
+}
+
+async function fetchNcbiAlleleModel(rsNumber) {
+  const json = JSON.parse(await fetchText(`${ncbiRefsnpBaseUrl}${rsNumber}`));
+  const topmedFrequencies = parseNcbiTopmedGlobalFrequencies(json);
+
+  if (topmedFrequencies) {
+    return parseNcbiAlleles(json, "", topmedFrequencies);
+  }
+
+  const snpPageHtml = await fetchText(`${ncbiSnpPageBaseUrl}${rsNumber}`).catch(() => "");
+  return parseNcbiAlleles(json, snpPageHtml);
 }
 
 async function servePubmedRs(request, response) {
@@ -417,7 +429,7 @@ async function fetchPubmedModel(rsId) {
   return { count: ids.length, aliases, articles: articles.slice(0, 5) };
 }
 
-function parseNcbiAlleles(json) {
+function parseNcbiAlleles(json, snpPageHtml = "", preferredFrequencies = null) {
   const placement = json.primary_snapshot_data?.placements_with_allele?.find(
     (item) =>
       item.is_ptlp &&
@@ -436,7 +448,7 @@ function parseNcbiAlleles(json) {
   const reference = spdis.find((spdi) => spdi.deleted_sequence === spdi.inserted_sequence)?.deleted_sequence;
   const alternates = [...new Set(spdis.filter((spdi) => spdi.inserted_sequence !== reference).map((spdi) => spdi.inserted_sequence))];
   const observedAlleles = parseNcbiObservedAlleles(json, reference);
-  const alleleFrequencies = parseNcbiGlobalFrequencies(json);
+  const alleleFrequencies = preferredFrequencies || parseNcbiTopmedGlobalFrequencies(json) || parseNcbiAlfaTotalGlobalFrequencies(snpPageHtml) || parseNcbiGlobalFrequencies(json);
   const activeAlternates = observedAlleles.filter((allele) => allele !== reference && alternates.includes(allele));
   const chromosome = chromosomeFromRefSeq(placement.seq_id);
 
@@ -458,6 +470,136 @@ function parseNcbiAlleles(json) {
     position1: spdis[0].position + 1,
     assembly: placement.placement_annot?.seq_id_traits_by_assembly?.[0]?.assembly_name || "NCBI RefSeq",
   };
+}
+
+function parseNcbiTopmedGlobalFrequencies(json) {
+  return parseNcbiStudyFrequencies(json, /^TOPMED$/i, "NCBI TOPMed Global");
+}
+
+function parseNcbiStudyFrequencies(json, studyPattern, sourceLabel) {
+  const counts = new Map();
+  let total = 0;
+
+  (json.primary_snapshot_data?.allele_annotations || []).forEach((annotation) => {
+    (annotation.frequency || []).forEach((frequency) => {
+      const study = String(frequency.study_name || frequency.study || "").trim();
+      const allele = frequency.observation?.inserted_sequence;
+      const count = Number(frequency.allele_count || 0);
+      const entryTotal = Number(frequency.total_count || frequency.total || 0);
+
+      if (!studyPattern.test(study) || !/^[ACGT]$/.test(allele) || count < 0 || entryTotal <= 0) {
+        return;
+      }
+
+      counts.set(allele, Math.max(counts.get(allele) || 0, count));
+      total = Math.max(total, entryTotal);
+    });
+  });
+
+  if (!total || !counts.size) {
+    return null;
+  }
+
+  const values = {};
+  counts.forEach((count, allele) => {
+    values[allele] = {
+      count,
+      total,
+      percent: (count / total) * 100,
+    };
+  });
+
+  return {
+    source: sourceLabel,
+    total,
+    values,
+  };
+}
+
+function parseNcbiAlfaTotalGlobalFrequencies(html) {
+  const rows = String(html || "").match(/<tr\b[\s\S]*?<\/tr>/gi) || [];
+  const totalGlobalRows = rows
+    .map(parseNcbiPopfreqRow)
+    .filter((row) => row && row.population === "Total" && row.group === "Global" && row.sampleSize > 0);
+
+  if (!totalGlobalRows.length) {
+    return null;
+  }
+
+  const maxSampleSize = Math.max(...totalGlobalRows.map((row) => row.sampleSize));
+  const values = {};
+  totalGlobalRows
+    .filter((row) => row.sampleSize === maxSampleSize)
+    .forEach((row) => {
+      [row.refAllele, row.altAllele].forEach((entry) => {
+        if (!entry || !/^[ACGT]$/.test(entry.allele) || !Number.isFinite(entry.ratio)) {
+          return;
+        }
+        values[entry.allele] = {
+          count: Math.round(row.sampleSize * entry.ratio),
+          total: row.sampleSize,
+          percent: entry.ratio * 100,
+        };
+      });
+    });
+
+  if (!Object.keys(values).length) {
+    return null;
+  }
+
+  return {
+    source: "NCBI ALFA Total Global",
+    total: maxSampleSize,
+    values,
+  };
+}
+
+function parseNcbiPopfreqRow(rowHtml) {
+  const cells = [...String(rowHtml || "").matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)]
+    .map((match) => cleanHtmlCell(match[1]));
+
+  if (cells.length < 5) {
+    return null;
+  }
+
+  return {
+    population: cells[0],
+    group: cells[1],
+    sampleSize: Number(cells[2].replace(/[^\d]/g, "")) || 0,
+    refAllele: parseNcbiAlleleRatio(cells[3]),
+    altAllele: parseNcbiAlleleRatio(cells[4]),
+  };
+}
+
+function parseNcbiAlleleRatio(text) {
+  const match = /^([ACGT])\s*=\s*([0-9]*\.?[0-9]+)$/i.exec(String(text || "").trim());
+  if (!match) {
+    return null;
+  }
+
+  const ratio = Number(match[2]);
+  if (!Number.isFinite(ratio)) {
+    return null;
+  }
+
+  return {
+    allele: match[1].toUpperCase(),
+    ratio,
+  };
+}
+
+function cleanHtmlCell(text) {
+  return String(text || "")
+    .replace(/<script\b[\s\S]*?<\/script>/gi, "")
+    .replace(/<style\b[\s\S]*?<\/style>/gi, "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)))
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function parseNcbiGlobalFrequencies(json) {
