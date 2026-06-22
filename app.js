@@ -260,6 +260,13 @@ const translations = {
     gelTitleSelected: "{enzyme} seçimi için sanal jel",
     gelTitleDefault: "Sanal PCR-RFLP jel simülasyonu",
     ladder: "Marker",
+    contactEyebrow: "İletişim",
+    contactTitle: "Hata bildirimi ve destek",
+    contactBody: "Hatalar, veri sorunları veya ek özellik istekleri için iletişime geçebilirsiniz.",
+    contactName: "Mustafa Yıldız",
+    contactAffiliation: "Trakya Üniversitesi Tıp Fakültesi, Biyofizik Anabilim Dalı",
+    contactAddress: "22030 AD Merkez/Edirne",
+    contactEmail: "myildiz@live.com",
     urlTrimmed: "URL girdisi maksimum {count} karaktere kısaltıldı.",
   },
   en: {
@@ -414,6 +421,13 @@ const translations = {
     gelTitleSelected: "Virtual gel for {enzyme}",
     gelTitleDefault: "Virtual PCR-RFLP gel simulation",
     ladder: "Ladder",
+    contactEyebrow: "Contact",
+    contactTitle: "Feedback and support",
+    contactBody: "For error reports, data issues, or additional feature requests, please get in touch.",
+    contactName: "Mustafa Yildiz",
+    contactAffiliation: "Trakya University Faculty of Medicine, Department of Biophysics",
+    contactAddress: "22030 AD Merkez/Edirne, Turkey",
+    contactEmail: "myildiz@live.com",
     urlTrimmed: "URL input was shortened to {count} characters.",
   },
 };
@@ -471,6 +485,13 @@ function applyLanguage() {
   setText("#aboutUpdateLabel", t("aboutUpdate"));
   setText("#aboutCheckUpdateButton", t("checkAppUpdate"));
   setText("#aboutOkButton", t("aboutOk"));
+  setText("#contactEyebrow", t("contactEyebrow"));
+  setText("#contactTitle", t("contactTitle"));
+  setText("#contactBody", t("contactBody"));
+  setText("#contactName", t("contactName"));
+  setText("#contactAffiliation", t("contactAffiliation"));
+  setText("#contactAddress", t("contactAddress"));
+  setText("#contactEmail", t("contactEmail"));
   if (aboutUpdateStatus && aboutUpdateStatus.textContent.trim() === "-") {
     aboutUpdateStatus.textContent = t("aboutUpdateIdle");
   }

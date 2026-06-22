@@ -307,6 +307,64 @@ textarea {
   box-shadow: var(--shadow);
 }
 
+.contact-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(280px, 0.9fr);
+  gap: 24px;
+  align-items: center;
+  margin-top: 24px;
+  border: 1px solid rgba(8, 127, 140, 0.16);
+  border-radius: 8px;
+  padding: 22px 24px;
+  background:
+    linear-gradient(135deg, rgba(8, 127, 140, 0.08), rgba(15, 111, 77, 0.06)),
+    rgba(255, 255, 255, 0.9);
+  box-shadow: 0 14px 34px rgba(24, 48, 45, 0.1);
+}
+
+.contact-copy h2 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 24px;
+  line-height: 1.2;
+}
+
+.contact-copy p:not(.eyebrow) {
+  max-width: 680px;
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 16px;
+}
+
+.contact-details {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  border-left: 3px solid rgba(8, 127, 140, 0.32);
+  padding-left: 18px;
+  color: var(--muted);
+  font-style: normal;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.contact-details strong {
+  color: var(--ink);
+  font-size: 17px;
+}
+
+.contact-details a {
+  width: fit-content;
+  color: var(--accent);
+  font-weight: 800;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+
+.contact-details a:hover {
+  color: var(--good);
+}
+
 .query-panel {
   padding: 22px;
   backdrop-filter: blur(10px);
@@ -1666,6 +1724,16 @@ td:nth-child(9),
   .hero,
   .workspace {
     grid-template-columns: 1fr;
+  }
+
+  .contact-panel {
+    grid-template-columns: 1fr;
+  }
+
+  .contact-details {
+    border-left: 0;
+    border-top: 3px solid rgba(8, 127, 140, 0.32);
+    padding: 14px 0 0;
   }
 
   .hero {
