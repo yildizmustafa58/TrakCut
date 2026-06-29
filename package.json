@@ -1,13 +1,79 @@
 {
-  "name": "trakcut-web",
-  "version": "0.2.2",
-  "description": "TrakCut web deployment package.",
+  "name": "trakcut",
+  "version": "0.2.3",
+  "description": "TrakCut SNP-RFLP design platform.",
   "private": true,
-  "main": "server.js",
+  "author": {
+    "name": "Yıldız Inc.",
+    "email": "myildiz@live.com"
+  },
+  "maintainers": [
+    {
+      "name": "Mustafa Yildiz",
+      "email": "myildiz@live.com"
+    }
+  ],
+  "copyright": "Copyright © 2026 Mustafa Yildiz. All rights reserved.",
+  "main": "electron/main.cjs",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "desktop": "electron .",
+    "dist": "electron-builder --win nsis --publish never"
   },
   "engines": {
     "node": ">=20"
+  },
+  "devDependencies": {
+    "electron": "^42.2.0",
+    "electron-builder": "^26.8.1"
+  },
+  "build": {
+    "appId": "edu.trakya.trakcut",
+    "productName": "TrakCut",
+    "copyright": "Copyright © 2026 Mustafa Yildiz. All rights reserved.",
+    "artifactName": "TrakCut-Setup-${version}.${ext}",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "index.html",
+      "styles.css",
+      "app.js",
+      "server.js",
+      "electron/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "assets/trackcut.ico",
+      "legalTrademarks": "TrakCut is developed and maintained by Mustafa Yildiz."
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "TrakCut",
+      "displayLanguageSelector": true,
+      "installerLanguages": [
+        "tr_TR",
+        "en_US"
+      ]
+    },
+    "extraMetadata": {
+      "author": {
+        "name": "Yıldız Inc.",
+        "email": "myildiz@live.com"
+      },
+      "maintainer": "Mustafa Yildiz",
+      "trakcut": {
+        "owner": "Mustafa Yildiz",
+        "publisher": "Yıldız Inc.",
+        "contact": "myildiz@live.com",
+        "updateManifestUrl": ""
+      }
+    }
   }
 }

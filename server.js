@@ -233,7 +233,7 @@ async function serveRebaseRefresh(response) {
 async function serveAppUpdateCheck(response) {
   try {
     const currentVersion = readAppVersion();
-    const manifestUrl = process.env.TRAKCUT_UPDATE_MANIFEST_URL || "";
+    const manifestUrl = readUpdateManifestUrl();
     if (!manifestUrl) {
       response.writeHead(200, {
         ...securityHeaders,
@@ -260,7 +260,8 @@ async function serveAppUpdateCheck(response) {
       currentVersion,
       latestVersion,
       updateAvailable: compareVersions(latestVersion, currentVersion) > 0,
-      downloadUrl: manifest.downloadUrl || manifest.url || "",
+      downloadUrl: manifest.downloadUrl || manifest.url || manifest.releaseUrl || "",
+      releaseUrl: manifest.releaseUrl || "",
       notes: manifest.notes || "",
     }));
   } catch (error) {
@@ -269,12 +270,24 @@ async function serveAppUpdateCheck(response) {
   }
 }
 
-function readAppVersion() {
+function readPackageJson() {
   try {
-    return JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).version || "0.0.0";
+    return JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
   } catch {
-    return "0.0.0";
+    return {};
   }
+}
+
+function readAppVersion() {
+  return readPackageJson().version || "0.0.0";
+}
+
+function readUpdateManifestUrl() {
+  const packageJson = readPackageJson();
+  return process.env.TRAKCUT_UPDATE_MANIFEST_URL ||
+    packageJson.trakcut?.updateManifestUrl ||
+    packageJson.build?.extraMetadata?.trakcut?.updateManifestUrl ||
+    "";
 }
 
 function compareVersions(a, b) {

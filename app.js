@@ -93,13 +93,38 @@ const MAX_SNP_INPUT_LENGTH = 1000;
 const SNP_INPUT_AUTOGROW_CHAR_LIMIT = 180;
 const EMPTY_INPUT_MESSAGE = "SNP dizisi veya rsID girin.";
 const INVALID_INPUT_MESSAGE = "Geçerli bir rsID ya da SNP dizisi girilmedi; analiz yapılamadı. SNP dizisi giriyorsanız polimorfik bazı [A/B] şeklinde belirtmelisiniz.";
+const SUPPORTED_LANGUAGES = ["tr", "en"];
+const TRAKCUT_OWNER = Object.freeze({
+  owner: "Mustafa Yildiz",
+  publisher: "Yıldız Inc.",
+  contact: "myildiz@live.com",
+  copyright: "Copyright © 2026 Mustafa Yildiz. All rights reserved.",
+});
+Object.defineProperty(window, "TrakCutAttribution", {
+  value: TRAKCUT_OWNER,
+  enumerable: false,
+  writable: false,
+  configurable: false,
+});
+
+function getInitialLanguage() {
+  try {
+    const urlLanguage = new URLSearchParams(window.location.search).get("lang")?.toLowerCase();
+    if (SUPPORTED_LANGUAGES.includes(urlLanguage)) {
+      return urlLanguage;
+    }
+  } catch {
+    // Ignore malformed URLs and fall back to saved preference.
+  }
+  return localStorage.getItem("trakcutLanguage") || "en";
+}
 
 let currentState = null;
 let enzymes = starterEnzymes;
 let enzymeCatalogState = "local";
 let enzymeCatalogCount = starterEnzymes.length;
 let selectedDesign = null;
-let currentLanguage = localStorage.getItem("trakcutLanguage") || "en";
+let currentLanguage = getInitialLanguage();
 let enzymeCatalogPromise = null;
 const requestCache = new Map();
 const snpResultCache = new Map();
@@ -185,15 +210,23 @@ const translations = {
     aboutTitle: "TrakCut Hakkında",
     aboutVersion: "Sürüm",
     aboutUpdate: "Güncelleme",
+    aboutOwner: "Sahip",
+    aboutPublisher: "Yayımcı",
+    aboutCopyright: "Telif",
+    aboutOwnerValue: "Mustafa Yıldız",
+    aboutPublisherValue: "Yıldız Inc.",
+    aboutCopyrightValue: "© 2026 Mustafa Yıldız. Tüm hakları saklıdır.",
     aboutOk: "Tamam",
     aboutUpdateIdle: "Henüz güncelleme kontrolü yapılmadı.",
+    downloadUpdate: "Güncellemeyi indir",
     updatingEnzymes: "REBASE enzim verisi güncelleniyor...",
     enzymeUpdateDone: "Enzim verisi güncellendi; {count} enzim hazır.",
     enzymeUpdateError: "Enzim verisi güncellenemedi: {message}",
     checkingAppUpdate: "Program güncellemesi kontrol ediliyor...",
     appUpdateNotConfigured: "Program güncellemesi için yayın adresi henüz tanımlı değil. Yeni installer yayınlandığında bu kontrol otomatik güncellemeye bağlanabilir.",
     appUpdateCurrent: "TrakCut güncel görünüyor. Sürüm: {version}",
-    appUpdateAvailable: "Yeni TrakCut sürümü mevcut: {version}. Yayın adresi bağlandığında indirme/kurulum otomatikleştirilebilir.",
+    appUpdateAvailable: "Yeni TrakCut sürümü mevcut: {version}.",
+    appUpdateAvailableWithDownload: "Yeni TrakCut sürümü mevcut: {version}. İndirme bağlantısı hazır.",
     appUpdateError: "Program güncellemesi kontrol edilemedi: {message}",
     none: "yok",
     unknown: "bilinmiyor",
@@ -346,15 +379,23 @@ const translations = {
     aboutTitle: "About TrakCut",
     aboutVersion: "Version",
     aboutUpdate: "Update",
+    aboutOwner: "Owner",
+    aboutPublisher: "Publisher",
+    aboutCopyright: "Copyright",
+    aboutOwnerValue: "Mustafa Yildiz",
+    aboutPublisherValue: "Yıldız Inc.",
+    aboutCopyrightValue: "© 2026 Mustafa Yildiz. All rights reserved.",
     aboutOk: "OK",
     aboutUpdateIdle: "No update check has been run yet.",
+    downloadUpdate: "Download update",
     updatingEnzymes: "Updating REBASE enzyme data...",
     enzymeUpdateDone: "Enzyme data updated; {count} enzymes are ready.",
     enzymeUpdateError: "Enzyme data could not be updated: {message}",
     checkingAppUpdate: "Checking for app updates...",
     appUpdateNotConfigured: "No app update feed is configured yet. When a new installer feed is published, this control can be connected to automatic updates.",
     appUpdateCurrent: "TrakCut appears to be up to date. Version: {version}",
-    appUpdateAvailable: "A new TrakCut version is available: {version}. Download/installation can be automated once the release feed is connected.",
+    appUpdateAvailable: "A new TrakCut version is available: {version}.",
+    appUpdateAvailableWithDownload: "A new TrakCut version is available: {version}. Download link is ready.",
     appUpdateError: "App update check failed: {message}",
     none: "none",
     unknown: "unknown",
@@ -457,6 +498,7 @@ const aboutOkButton = document.querySelector("#aboutOkButton");
 const aboutCheckUpdateButton = document.querySelector("#aboutCheckUpdateButton");
 const aboutVersionValue = document.querySelector("#aboutVersionValue");
 const aboutUpdateStatus = document.querySelector("#aboutUpdateStatus");
+const aboutDownloadLink = document.querySelector("#aboutDownloadLink");
 let submitCompletionTimer;
 
 function applyLanguage() {
@@ -483,7 +525,14 @@ function applyLanguage() {
   setText("#aboutTitle", t("aboutTitle"));
   setText("#aboutVersionLabel", t("aboutVersion"));
   setText("#aboutUpdateLabel", t("aboutUpdate"));
+  setText("#aboutOwnerLabel", t("aboutOwner"));
+  setText("#aboutOwnerValue", t("aboutOwnerValue") || TRAKCUT_OWNER.owner);
+  setText("#aboutPublisherLabel", t("aboutPublisher"));
+  setText("#aboutPublisherValue", t("aboutPublisherValue") || TRAKCUT_OWNER.publisher);
+  setText("#aboutCopyrightLabel", t("aboutCopyright"));
+  setText("#aboutCopyrightValue", t("aboutCopyrightValue") || TRAKCUT_OWNER.copyright);
   setText("#aboutCheckUpdateButton", t("checkAppUpdate"));
+  setText("#aboutDownloadLink", t("downloadUpdate"));
   setText("#aboutOkButton", t("aboutOk"));
   setText("#contactEyebrow", t("contactEyebrow"));
   setText("#contactTitle", t("contactTitle"));
@@ -967,6 +1016,7 @@ async function checkAppUpdate() {
     if (aboutUpdateStatus) {
       aboutUpdateStatus.textContent = message;
     }
+    updateDownloadLink();
   } finally {
     setUpdateButtonsDisabled(false);
   }
@@ -987,6 +1037,7 @@ async function openAboutDialog() {
     if (aboutVersionValue) {
       aboutVersionValue.textContent = "?";
     }
+    updateDownloadLink();
   }
   aboutCheckUpdateButton?.focus();
 }
@@ -1012,6 +1063,7 @@ function renderAppUpdateInfo(data, message) {
   if (aboutUpdateStatus) {
     aboutUpdateStatus.textContent = message;
   }
+  updateDownloadLink(data);
 }
 
 function appUpdateMessage(data) {
@@ -1019,9 +1071,26 @@ function appUpdateMessage(data) {
     return t("appUpdateNotConfigured");
   }
   if (data.updateAvailable) {
+    if (data.downloadUrl) {
+      return t("appUpdateAvailableWithDownload", { version: data.latestVersion || "?" });
+    }
     return t("appUpdateAvailable", { version: data.latestVersion || "?" });
   }
   return t("appUpdateCurrent", { version: data.currentVersion || "?" });
+}
+
+function updateDownloadLink(data = {}) {
+  if (!aboutDownloadLink) {
+    return;
+  }
+  const hasDownload = Boolean(data.updateAvailable && data.downloadUrl);
+  aboutDownloadLink.hidden = !hasDownload;
+  aboutDownloadLink.textContent = t("downloadUpdate");
+  if (hasDownload) {
+    aboutDownloadLink.href = data.downloadUrl;
+  } else {
+    aboutDownloadLink.removeAttribute("href");
+  }
 }
 
 function setUpdateButtonsDisabled(disabled) {

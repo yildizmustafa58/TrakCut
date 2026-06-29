@@ -40,6 +40,18 @@ GitHub'a `.zip` dosyasini tek dosya olarak yuklemeyin. Zip'i once cikarin; icind
 
 Render eski gorunumu gostermeye devam ederse Render panelinden `Manual Deploy > Clear build cache & deploy` secenegini kullanin. Bu surumde `app.js`, `styles.css` ve logo linklerine surum etiketi eklendi; bu nedenle yeni deploy sonrasi tarayici eski dosyalari kullanmamali.
 
+## GitHub Uzerinden Masaustu Guncellemesi
+
+TrakCut masaustu uygulamasindaki `About > Check for updates` dugmesi bir GitHub manifest dosyasini okuyacak sekilde hazirlandi.
+
+1. GitHub'da `v0.2.3` gibi bir Release olusturun.
+2. `release/TrakCut-Setup-0.2.3.exe` dosyasini bu Release'e yukleyin.
+3. `latest.example.json` dosyasini `latest.json` olarak kopyalayin ve `downloadUrl` ile `releaseUrl` alanlarini kendi GitHub adreslerinizle degistirin.
+4. `latest.json` dosyasini repo kok dizinine yukleyin.
+5. `package.json` icindeki `build.extraMetadata.trakcut.updateManifestUrl` alanina `latest.json` dosyasinin Raw GitHub adresini yazin ve exe'yi bir kez yeniden olusturun.
+
+Not: Windows'ta "Verified publisher" olarak gorunmek icin Yildiz Inc. adina bir kod imzalama sertifikasi gerekir. Bu paket installer metadata'sina yayimci bilgisini yazar, ancak sertifika olmadan Windows bazi guvenlik ekranlarinda "Unknown publisher" gosterebilir.
+
 ## Render Free Hiz Ayari
 
 Render ucretsiz web servisleri bir sure trafik almazsa uykuya gecebilir. Bu pakette Render icin hiz iyilestirmeleri hazirdir:

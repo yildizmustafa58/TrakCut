@@ -835,6 +835,9 @@ button {
 }
 
 .secondary-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: 38px;
   border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line));
   border-radius: 8px;
@@ -843,6 +846,7 @@ button {
   background: #eef8f1;
   font-size: 14px;
   font-weight: 800;
+  text-decoration: none;
   box-shadow: 0 8px 18px rgba(28, 84, 55, 0.08);
 }
 
