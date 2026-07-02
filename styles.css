@@ -1102,6 +1102,11 @@ dd {
   overflow-wrap: anywhere;
 }
 
+#alleles {
+  line-height: 1.45;
+  word-break: break-word;
+}
+
 .allele-frequency {
   display: inline-flex;
   gap: 4px;
@@ -1109,9 +1114,16 @@ dd {
   white-space: nowrap;
 }
 
+#alleles .allele-frequency {
+  display: inline;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .allele-frequency .allele-percent {
   color: #58706a;
   font-weight: 750;
+  white-space: nowrap;
 }
 
 .allele-frequency.is-rare,
@@ -1199,6 +1211,10 @@ dd {
   color: #fff;
   background: var(--accent-2);
   font-weight: 900;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 
 .results {

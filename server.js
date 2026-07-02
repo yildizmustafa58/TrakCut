@@ -16,6 +16,7 @@ const ncbiRefsnpBaseUrl = "https://api.ncbi.nlm.nih.gov/variation/v0/refsnp/";
 const ncbiSnpPageBaseUrl = "https://www.ncbi.nlm.nih.gov/snp/rs";
 const pubmedSearchBaseUrl = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi";
 const pubmedFetchBaseUrl = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi";
+const geneSummaryBaseUrl = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi";
 const bundledEnzymeCachePath = path.join(root, "assets", "rebase-enzymes.json");
 const runtimeCacheDir = process.env.TRAKCUT_CACHE_DIR || path.join(root, ".cache");
 const runtimeEnzymeCachePath = path.join(runtimeCacheDir, "rebase-enzymes.json");
@@ -381,13 +382,22 @@ async function serveNcbiRefsnp(request, response) {
 async function fetchNcbiAlleleModel(rsNumber) {
   const json = JSON.parse(await fetchText(`${ncbiRefsnpBaseUrl}${rsNumber}`));
   const topmedFrequencies = parseNcbiTopmedGlobalFrequencies(json);
+  let alleleModel;
 
   if (topmedFrequencies) {
-    return parseNcbiAlleles(json, "", topmedFrequencies);
+    alleleModel = parseNcbiAlleles(json, "", topmedFrequencies);
+  } else {
+    const snpPageHtml = await fetchText(`${ncbiSnpPageBaseUrl}${rsNumber}`).catch(() => "");
+    alleleModel = parseNcbiAlleles(json, snpPageHtml);
   }
 
-  const snpPageHtml = await fetchText(`${ncbiSnpPageBaseUrl}${rsNumber}`).catch(() => "");
-  return parseNcbiAlleles(json, snpPageHtml);
+  const geneCandidates = await fetchNcbiGeneCandidates(json).catch(() => []);
+  return {
+    ...alleleModel,
+    gene: geneCandidates[0] || "",
+    geneCandidates,
+    refseqAccessions: extractRefSeqAccessions(json),
+  };
 }
 
 async function servePubmedRs(request, response) {
@@ -442,6 +452,57 @@ async function fetchPubmedModel(rsId) {
   return { count: ids.length, aliases, articles: articles.slice(0, 5) };
 }
 
+async function fetchNcbiGeneCandidates(refsnpJson) {
+  const accessions = extractRefSeqAccessions(refsnpJson).slice(0, 6);
+  const geneIds = [];
+  for (const accession of accessions) {
+    const searchUrl = `${pubmedSearchBaseUrl}?db=gene&term=${encodeURIComponent(`${accession}[Accession] AND human[Organism]`)}&retmode=json&retmax=3`;
+    const searchJson = JSON.parse(await fetchText(searchUrl));
+    (searchJson.esearchresult?.idlist || []).forEach((id) => {
+      if (/^\d+$/.test(String(id)) && !geneIds.includes(id)) {
+        geneIds.push(id);
+      }
+    });
+    if (geneIds.length) {
+      break;
+    }
+  }
+
+  if (!geneIds.length) {
+    return [];
+  }
+
+  const summaryUrl = `${geneSummaryBaseUrl}?db=gene&id=${geneIds.join(",")}&retmode=json`;
+  const summaryJson = JSON.parse(await fetchText(summaryUrl));
+  return (summaryJson.result?.uids || [])
+    .map((id) => summaryJson.result?.[id])
+    .map((record) => record?.nomenclaturesymbol || record?.name)
+    .map(normalizeGeneSymbol)
+    .filter(Boolean)
+    .filter((gene, index, all) => all.indexOf(gene) === index);
+}
+
+function extractRefSeqAccessions(refsnpJson) {
+  const accessions = (refsnpJson.primary_snapshot_data?.placements_with_allele || [])
+    .map((placement) => placement.seq_id)
+    .filter((seqId) => /^(NM|NR|NG|NP|XM|XR|XP)_/i.test(String(seqId || "")))
+    .map((seqId) => String(seqId).trim());
+  return [...new Set(accessions)].sort((a, b) => refSeqPriority(a) - refSeqPriority(b) || a.localeCompare(b));
+}
+
+function refSeqPriority(accession) {
+  if (/^NM_/i.test(accession)) return 0;
+  if (/^NR_/i.test(accession)) return 1;
+  if (/^NG_/i.test(accession)) return 2;
+  if (/^NP_/i.test(accession)) return 3;
+  return 4;
+}
+
+function normalizeGeneSymbol(value) {
+  const symbol = String(value || "").trim();
+  return /^[A-Z][A-Z0-9-]{1,20}$/.test(symbol) ? symbol : "";
+}
+
 function parseNcbiAlleles(json, snpPageHtml = "", preferredFrequencies = null) {
   const placement = json.primary_snapshot_data?.placements_with_allele?.find(
     (item) =>
@@ -457,13 +518,33 @@ function parseNcbiAlleles(json, snpPageHtml = "", preferredFrequencies = null) {
 
   const spdis = placement.alleles
     .map((item) => item.allele?.spdi)
-    .filter((spdi) => spdi && /^[ACGT]$/.test(spdi.deleted_sequence) && /^[ACGT]$/.test(spdi.inserted_sequence));
-  const reference = spdis.find((spdi) => spdi.deleted_sequence === spdi.inserted_sequence)?.deleted_sequence;
-  const alternates = [...new Set(spdis.filter((spdi) => spdi.inserted_sequence !== reference).map((spdi) => spdi.inserted_sequence))];
+    .filter((spdi) => spdi && isDnaSequenceOrEmpty(spdi.deleted_sequence) && isDnaSequenceOrEmpty(spdi.inserted_sequence))
+    .map((spdi) => ({
+      ...spdi,
+      deleted_sequence: String(spdi.deleted_sequence || "").toUpperCase(),
+      inserted_sequence: String(spdi.inserted_sequence || "").toUpperCase(),
+    }));
+  const referenceSpdi = spdis.find((spdi) => spdi.deleted_sequence === spdi.inserted_sequence) ||
+    spdis.find((spdi) => spdi.deleted_sequence) ||
+    spdis[0];
+  const referenceSequence = referenceSpdi?.deleted_sequence || "";
+  const reference = normalizeAlleleLabel(referenceSequence);
+  const alternates = uniqueAlleleLabels(
+    spdis
+      .filter((spdi) => spdi.inserted_sequence !== referenceSequence)
+      .map((spdi) => spdi.inserted_sequence),
+  );
   const observedAlleles = parseNcbiObservedAlleles(json, reference);
   const alleleFrequencies = preferredFrequencies || parseNcbiTopmedGlobalFrequencies(json) || parseNcbiAlfaTotalGlobalFrequencies(snpPageHtml) || parseNcbiGlobalFrequencies(json);
   const activeAlternates = observedAlleles.filter((allele) => allele !== reference && alternates.includes(allele));
   const chromosome = chromosomeFromRefSeq(placement.seq_id);
+  const alleleSequenceByLabel = {};
+  [referenceSequence, ...spdis.map((spdi) => spdi.inserted_sequence)].forEach((sequence) => {
+    const label = normalizeAlleleLabel(sequence);
+    if (label) {
+      alleleSequenceByLabel[label] = String(sequence || "").toUpperCase();
+    }
+  });
 
   if (!reference || !alternates.length) {
     throw new Error("NCBI tek baz ref/alt alleli bulunamadı");
@@ -472,17 +553,53 @@ function parseNcbiAlleles(json, snpPageHtml = "", preferredFrequencies = null) {
   return {
     id: `rs${json.refsnp_id}`,
     reference,
+    referenceSequence,
+    referenceSpan: referenceSequence.length,
     alternates,
     activeAlternates: activeAlternates.length ? activeAlternates : alternates,
     observedAlleles: observedAlleles.length ? observedAlleles : [reference, ...alternates],
+    alleleSequenceByLabel,
     alleleFrequencies,
     alleles: [reference, ...alternates],
     seqId: placement.seq_id,
     chromosome,
-    position0: spdis[0].position,
-    position1: spdis[0].position + 1,
+    position0: referenceSpdi.position,
+    position1: referenceSpdi.position + 1,
+    variantType: alleleModelVariantType(referenceSequence, alternates.map((allele) => alleleSequenceByLabel[allele] ?? allele)),
     assembly: placement.placement_annot?.seq_id_traits_by_assembly?.[0]?.assembly_name || "NCBI RefSeq",
   };
+}
+
+function isDnaSequenceOrEmpty(sequence) {
+  return /^[ACGT]*$/i.test(String(sequence ?? ""));
+}
+
+function normalizeAlleleLabel(sequence) {
+  if (sequence == null) {
+    return "";
+  }
+  const normalized = String(sequence).trim().toUpperCase();
+  const insertionMatch =
+    /^INS(?:ERTION)?[:=]([ACGT]+)$/.exec(normalized) ||
+    /^INS(?:ERTION)?\(([ACGT]+)\)$/.exec(normalized);
+  if (insertionMatch) {
+    return insertionMatch[1];
+  }
+  if (!normalized || normalized === "-" || normalized === "DEL" || normalized === "DELETION") {
+    return "DEL";
+  }
+  return /^[ACGT]+$/.test(normalized) ? normalized : "";
+}
+
+function uniqueAlleleLabels(values) {
+  return [...new Set((values || []).map(normalizeAlleleLabel).filter(Boolean))];
+}
+
+function alleleModelVariantType(referenceSequence, alternateSequences) {
+  const referenceLength = String(referenceSequence || "").length;
+  return alternateSequences.some((sequence) => String(sequence || "").length !== referenceLength || referenceLength !== 1)
+    ? "indel"
+    : "snv";
 }
 
 function parseNcbiTopmedGlobalFrequencies(json) {
@@ -496,11 +613,11 @@ function parseNcbiStudyFrequencies(json, studyPattern, sourceLabel) {
   (json.primary_snapshot_data?.allele_annotations || []).forEach((annotation) => {
     (annotation.frequency || []).forEach((frequency) => {
       const study = String(frequency.study_name || frequency.study || "").trim();
-      const allele = frequency.observation?.inserted_sequence;
+      const allele = normalizeAlleleLabel(frequency.observation?.inserted_sequence);
       const count = Number(frequency.allele_count || 0);
       const entryTotal = Number(frequency.total_count || frequency.total || 0);
 
-      if (!studyPattern.test(study) || !/^[ACGT]$/.test(allele) || count < 0 || entryTotal <= 0) {
+      if (!studyPattern.test(study) || !allele || count < 0 || entryTotal <= 0) {
         return;
       }
 
@@ -545,7 +662,7 @@ function parseNcbiAlfaTotalGlobalFrequencies(html) {
     .filter((row) => row.sampleSize === maxSampleSize)
     .forEach((row) => {
       [...row.refAlleles, ...row.altAlleles].forEach((entry) => {
-        if (!entry || !/^[ACGT]$/.test(entry.allele) || !Number.isFinite(entry.ratio)) {
+        if (!entry || !entry.allele || !Number.isFinite(entry.ratio)) {
           return;
         }
         values[entry.allele] = {
@@ -585,12 +702,12 @@ function parseNcbiPopfreqRow(rowHtml) {
 }
 
 function parseNcbiAlleleRatios(text) {
-  return [...String(text || "").matchAll(/\b([ACGT])\s*=\s*([0-9]*\.?[0-9]+)\b/gi)]
+  return [...String(text || "").matchAll(/\b([ACGT]+|DEL|-)\s*=\s*([0-9]*\.?[0-9]+)\b/gi)]
     .map((match) => ({
-      allele: match[1].toUpperCase(),
+      allele: normalizeAlleleLabel(match[1]),
       ratio: Number(match[2]),
     }))
-    .filter((entry) => Number.isFinite(entry.ratio));
+    .filter((entry) => entry.allele && Number.isFinite(entry.ratio));
 }
 
 function cleanHtmlCell(text) {
@@ -611,9 +728,9 @@ function parseNcbiGlobalFrequencies(json) {
   const studies = new Map();
   (json.primary_snapshot_data?.allele_annotations || []).forEach((annotation) => {
     (annotation.frequency || []).forEach((frequency) => {
-      const allele = frequency.observation?.inserted_sequence;
+      const allele = normalizeAlleleLabel(frequency.observation?.inserted_sequence);
       const count = Number(frequency.allele_count || 0);
-      if (!/^[ACGT]$/.test(allele) || count <= 0) {
+      if (!allele || count <= 0) {
         return;
       }
 
@@ -681,9 +798,9 @@ function parseNcbiObservedAlleles(json, reference) {
   const supportByAllele = new Map();
   (json.primary_snapshot_data?.allele_annotations || []).forEach((annotation) => {
     (annotation.frequency || []).forEach((frequency) => {
-      const allele = frequency.observation?.inserted_sequence;
+      const allele = normalizeAlleleLabel(frequency.observation?.inserted_sequence);
       const count = Number(frequency.allele_count || 0);
-      if (/^[ACGT]$/.test(allele) && count > 0) {
+      if (allele && count > 0) {
         supportByAllele.set(allele, Math.max(supportByAllele.get(allele) || 0, count));
       }
     });

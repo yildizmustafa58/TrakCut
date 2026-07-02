@@ -44,8 +44,8 @@ Render eski gorunumu gostermeye devam ederse Render panelinden `Manual Deploy > 
 
 TrakCut masaustu uygulamasindaki `About > Check for updates` dugmesi bir GitHub manifest dosyasini okuyacak sekilde hazirlandi.
 
-1. GitHub'da `v0.2.3` gibi bir Release olusturun.
-2. `release/TrakCut-Setup-0.2.3.exe` dosyasini bu Release'e yukleyin.
+1. GitHub'da `v0.2.4` gibi bir Release olusturun.
+2. `release/TrakCut-Setup-0.2.4.exe` dosyasini bu Release'e yukleyin.
 3. `latest.example.json` dosyasini `latest.json` olarak kopyalayin ve `downloadUrl` ile `releaseUrl` alanlarini kendi GitHub adreslerinizle degistirin.
 4. `latest.json` dosyasini repo kok dizinine yukleyin.
 5. `package.json` icindeki `build.extraMetadata.trakcut.updateManifestUrl` alanina `latest.json` dosyasinin Raw GitHub adresini yazin ve exe'yi bir kez yeniden olusturun.

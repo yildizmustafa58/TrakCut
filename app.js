@@ -88,6 +88,7 @@ const PROMOTER_WINDOW_BP = 2000;
 const OPTIONAL_REMOTE_TIMEOUT_MS = 6000;
 const FEATURE_REMOTE_TIMEOUT_MS = 5000;
 const CRITICAL_REMOTE_TIMEOUT_MS = 12000;
+const GENE_REMOTE_TIMEOUT_MS = 18000;
 const RARE_ALLELE_PERCENT_THRESHOLD = 1;
 const MAX_SNP_INPUT_LENGTH = 1000;
 const SNP_INPUT_AUTOGROW_CHAR_LIMIT = 180;
@@ -151,7 +152,7 @@ const translations = {
     allRebase: "Tüm REBASE/EMBOSS",
     fastPanel: "Hızlı panel",
     helpHtml:
-      "Örnek: rs1801133 veya ACCCCGGGGTCCCTTCGAGCCCAGC[C/G]TCGGGGCGAGCCAAGGGGTGTCCTT<br />IUPAC: R=A/G, Y=C/T, W=A/T, S=C/G, M=A/C, K=G/T, N=A/C/G/T.<br />41 bp'den büyük pencere istiyorsanız, dizi penceresi altında 41-500 bp arasında bir sayı yazın.",
+      "Örnek: rs1801133 veya ACCCCGGGGTCCCTTCGAGCCCAGC[C/G]TCGGGGCGAGCCAAGGGGTGTCCTT<br />İndel örneği: GTCATCCAGATTATCGAGTGAGATACATAT[TTA/TTATCTTA]AGAATTATCTTTAAAAATTTCAAAAATTTT. Delesyon için [TTA/DEL] veya [TTA/-], insersiyon için eklenmiş allel dizisini doğrudan [TTA/TTATCTTA] ya da INS: ile [TTA/INS:TTATCTTA] yazabilirsiniz.<br />IUPAC: R=A/G, Y=C/T, W=A/T, S=C/G, M=A/C, K=G/T, N=A/C/G/T.<br />41 bp'den büyük pencere istiyorsanız, dizi penceresi altında 41-500 bp arasında bir sayı yazın.",
     snpSummary: "SNP Özeti",
     gene: "Gen",
     region: "Bölge",
@@ -197,7 +198,7 @@ const translations = {
     analyzed: "{id} analiz edildi; {count} enzim tarandı ({source})",
     analysisError: "Analiz sırasında hata oluştu",
     noGrch38Match: "{id} için GRCh38 kromozom eşleşmesi bulunamadı",
-    singleBaseAllelesMissing: "{id} için en az iki tek baz allel bulunamadı",
+    singleBaseAllelesMissing: "{id} için analiz edilebilir en az iki allel bulunamadı",
     rebaseError: "REBASE enzim kataloğu alınamadı: {status}",
     rebaseFallback: "REBASE geçici olarak alınamadı; hızlı panelle devam ediliyor.",
     enzymeSourceLocal: "Yerel hızlı panel",
@@ -262,6 +263,7 @@ const translations = {
     noPubmed: "PubMed kaydı yok",
     localExample: "Yerel örnek veri",
     localUserSequence: "Kullanıcı dizisi",
+    customSnp: "Özel SNP",
     sequenceContext: "{count} bp lokal pencere",
     alleleSummary: "Dizi {display} | Analiz Ref {reference} / Alt {alternate}",
     frequencyMissing: "NCBI frekansı yok",
@@ -320,7 +322,7 @@ const translations = {
     allRebase: "All REBASE/EMBOSS",
     fastPanel: "Fast panel",
     helpHtml:
-      "Example: rs1801133 or ACCCCGGGGTCCCTTCGAGCCCAGC[C/G]TCGGGGCGAGCCAAGGGGTGTCCTT<br />IUPAC: R=A/G, Y=C/T, W=A/T, S=C/G, M=A/C, K=G/T, N=A/C/G/T.<br />If you need a window larger than 41 bp, enter a value between 41-500 bp below the sequence window.",
+      "Example: rs1801133 or ACCCCGGGGTCCCTTCGAGCCCAGC[C/G]TCGGGGCGAGCCAAGGGGTGTCCTT<br />Indel example: GTCATCCAGATTATCGAGTGAGATACATAT[TTA/TTATCTTA]AGAATTATCTTTAAAAATTTCAAAAATTTT. For deletion, use [TTA/DEL] or [TTA/-]; for insertion, enter the inserted allele sequence directly as [TTA/TTATCTTA] or with INS: as [TTA/INS:TTATCTTA].<br />IUPAC: R=A/G, Y=C/T, W=A/T, S=C/G, M=A/C, K=G/T, N=A/C/G/T.<br />If you need a window larger than 41 bp, enter a value between 41-500 bp below the sequence window.",
     snpSummary: "SNP Summary",
     gene: "Gene",
     region: "Region",
@@ -366,7 +368,7 @@ const translations = {
     analyzed: "{id} analyzed; {count} enzymes scanned ({source})",
     analysisError: "An error occurred during analysis",
     noGrch38Match: "No GRCh38 chromosome mapping was found for {id}.",
-    singleBaseAllelesMissing: "At least two single-base alleles were not found for {id}.",
+    singleBaseAllelesMissing: "At least two analyzable alleles were not found for {id}.",
     rebaseError: "REBASE enzyme catalog could not be loaded: {status}",
     rebaseFallback: "REBASE could not be loaded temporarily; continuing with the fast panel.",
     enzymeSourceLocal: "Local fast panel",
@@ -431,6 +433,7 @@ const translations = {
     noPubmed: "No PubMed record",
     localExample: "Local example data",
     localUserSequence: "User sequence",
+    customSnp: "Custom SNP",
     sequenceContext: "{count} bp local window",
     alleleSummary: "Sequence {display} | Analysis Ref {reference} / Alt {alternate}",
     frequencyMissing: "No NCBI frequency",
@@ -885,7 +888,11 @@ function isValidSnpInput(input) {
   if (!value || value.length > MAX_SNP_INPUT_LENGTH) {
     return false;
   }
-  return /^rs\d{1,12}$/i.test(value) || /^[ACGT]+\[[ACGT]\/[ACGT]\][ACGT]+$/i.test(value);
+  if (/^rs\d{1,12}$/i.test(value)) {
+    return true;
+  }
+  const match = value.toUpperCase().match(/^([ACGT]+)\[([A-Z:()=-]+(?:\/[A-Z:()=-]+){1,5})\]([ACGT]+)$/);
+  return Boolean(match && parseAlleles(match[2]).length >= 2);
 }
 
 function normalizeSnpInputPaste(text) {
@@ -1144,20 +1151,29 @@ async function parseSnpInput(input, flankSize) {
           source: `${snpDatabase[normalized].source || t("localExample")}; Ensembl isteği başarısız oldu`,
         };
       }
-      throw new Error(`${input} için Ensembl verisi alınamadı`);
+      throw new Error(`${input} için veri alınamadı: ${error.message || error}`);
     }
   }
 
-  const match = input.toUpperCase().match(/^([ACGT]+)\[([ACGT](?:\/[ACGT]){1,3})\]([ACGT]+)$/);
+  const match = input.toUpperCase().match(/^([ACGT]+)\[([A-Z:()=-]+(?:\/[A-Z:()=-]+){1,5})\]([ACGT]+)$/);
   if (!match) {
+    throw new Error(t("invalidInput"));
+  }
+  const alleles = parseAlleles(match[2]);
+  if (alleles.length < 2) {
     throw new Error(t("invalidInput"));
   }
 
   return {
-    id: "Özel SNP",
+    id: t("customSnp"),
     gene: t("localUserSequence"),
-    alleles: parseAlleles(match[2]),
-    displayAlleles: parseAlleles(match[2]),
+    alleles,
+    displayAlleles: alleles,
+    referenceAllele: alleles[0],
+    alternateAlleles: alleles.slice(1),
+    alleleSequenceByLabel: buildAlleleSequenceByLabel(alleles),
+    referenceSpan: alleleSequenceValueFromLabel(alleles[0]).length,
+    variantType: isSingleBaseAlleleSet(alleles, buildAlleleSequenceByLabel(alleles)) ? "snv" : "indel",
     flankLeft: match[1],
     flankRight: match[3],
   };
@@ -1180,33 +1196,41 @@ async function fetchSnpFromEnsembl(rsId, flankSize) {
 async function fetchSnpFromEnsemblLive(rsId, flankSize) {
   const [ncbi, variation] = await Promise.all([
     withSoftTimeout(fetchNcbiAlleles(rsId), OPTIONAL_REMOTE_TIMEOUT_MS, null),
-    fetchJson(`${ENSEMBL_BASE_URL}/variation/human/${rsId}?`),
+    fetchJson(`${ENSEMBL_BASE_URL}/variation/human/${rsId}?`).catch(() => null),
   ]);
-  const mapping = chooseBestMapping(variation.mappings || [], ncbi);
+  const mapping = chooseBestMapping(variation?.mappings || [], ncbi) || mappingFromNcbi(ncbi);
 
   if (!mapping) {
     throw new Error(t("noGrch38Match", { id: rsId }));
   }
 
   const displayedAlleles = parseAlleles(mapping.allele_string);
-  const ncbiObservedAlleles = ncbi?.observedAlleles?.length ? ncbi.observedAlleles : null;
+  const isIndel = ncbi?.variantType === "indel";
+  const ncbiObservedAlleles = !isIndel && ncbi?.observedAlleles?.length ? ncbi.observedAlleles : null;
   const ncbiActiveAlternates = ncbi?.activeAlternates?.length ? ncbi.activeAlternates : ncbi?.alternates;
   const analysisAlleles = buildAnalysisAlleles(ncbi, displayedAlleles);
   const analysisAlternates = analysisAlleles.filter((allele) => allele !== (ncbi?.reference || analysisAlleles[0]));
+  const displayAlleles = isIndel && analysisAlleles.length
+    ? analysisAlleles
+    : ncbiObservedAlleles || (displayedAlleles.length ? displayedAlleles : analysisAlleles);
+  const sourceObservedAlleles = isIndel ? analysisAlleles : ncbiObservedAlleles;
   const activeAlternate = analysisAlternates[0];
   const alleles = analysisAlleles;
   if (alleles.length < 2) {
     throw new Error(t("singleBaseAllelesMissing", { id: rsId }));
   }
 
-  const start = mapping.start;
+  const start = ncbi?.position1 || mapping.start;
+  const referenceSpan = Number.isFinite(Number(ncbi?.referenceSpan))
+    ? Math.max(0, Number(ncbi.referenceSpan))
+    : Math.max(1, mapping.end - mapping.start + 1);
   const leftStart = Math.max(1, start - flankSize);
-  const rightEnd = mapping.end + flankSize;
+  const rightEnd = start + Math.max(referenceSpan, 1) - 1 + flankSize;
   const sequencePromise = fetchText(
     `${ENSEMBL_BASE_URL}/sequence/region/human/${mapping.seq_region_name}:${leftStart}..${rightEnd}:1?`,
     "text/plain",
   );
-  const genePromise = withSoftTimeout(fetchGeneName(mapping), OPTIONAL_REMOTE_TIMEOUT_MS, t("geneNotFound"));
+  const genePromise = withSoftTimeout(fetchGeneName(mapping, variation, ncbi), GENE_REMOTE_TIMEOUT_MS, t("geneNotFound"));
   const literaturePromise = withSoftTimeout(fetchPubMedLiterature(rsId), OPTIONAL_REMOTE_TIMEOUT_MS, null);
   const regionPromise = withSoftTimeout(fetchFunctionalRegion(mapping), OPTIONAL_REMOTE_TIMEOUT_MS, {
     label: t("regionUnknown"),
@@ -1221,7 +1245,7 @@ async function fetchSnpFromEnsemblLive(rsId, flankSize) {
   ]);
   const snpOffset = start - leftStart;
   const left = sequence.slice(0, snpOffset).toUpperCase();
-  const right = sequence.slice(snpOffset + 1).toUpperCase();
+  const right = sequence.slice(snpOffset + referenceSpan).toUpperCase();
   const regionWithContext = regionWithLiteratureContext(region, literature);
   const regionSource = regionWithContext?.detail
     ? `; ${t("sourceRegion", { label: regionWithContext.label, detail: regionWithContext.detail })}`
@@ -1230,24 +1254,27 @@ async function fetchSnpFromEnsemblLive(rsId, flankSize) {
     ? t("sourceNcbi", {
         reference: ncbi.reference,
         alternate: analysisAlternates.join("/"),
-        observed: displayAlleleText(ncbiObservedAlleles),
+        observed: displayAlleleText(sourceObservedAlleles),
         alternates: ncbi.alternates.join("/"),
       })
     : "";
 
   return {
-    id: variation.name || rsId,
+    id: variation?.name || ncbi?.id || rsId,
     gene,
     region: regionWithContext,
     alleles,
-    displayAlleles: ncbiObservedAlleles || (displayedAlleles.length ? displayedAlleles : alleles),
+    displayAlleles,
     referenceAllele: ncbi?.reference || alleles[0],
     alternateAlleles: analysisAlternates,
     activeAlternateAllele: analysisAlternates.join("/") || alleles[1],
-    alleleFrequencies: ncbi?.alleleFrequencies || null,
+    alleleSequenceByLabel: ncbi?.alleleSequenceByLabel || buildAlleleSequenceByLabel(alleles),
+    referenceSpan,
+    variantType: ncbi?.variantType || (isSingleBaseAlleleSet(alleles, ncbi?.alleleSequenceByLabel) ? "snv" : "indel"),
+    alleleFrequencies: remapAlleleFrequenciesForAnalysis(ncbi?.alleleFrequencies || null, analysisAlleles, ncbi),
     literature,
     source: `${ncbiSource}${t("sourceEnsembl", {
-      alleles: displayedAlleles.join("/"),
+      alleles: (isIndel ? displayAlleles : displayedAlleles.length ? displayedAlleles : ncbi?.observedAlleles || alleles).join("/"),
       assembly: mapping.assembly_name,
       region: `${mapping.seq_region_name}:${leftStart}..${rightEnd}`,
       regionSource,
@@ -1262,7 +1289,11 @@ function buildAnalysisAlleles(ncbi, displayedAlleles) {
     return displayedAlleles;
   }
 
-  const observedAlleles = uniqueBases(ncbi.observedAlleles || []);
+  if (ncbi.variantType === "indel" && ncbi.activeAlternates?.length) {
+    return uniqueAlleleLabels([ncbi.reference, ...ncbi.activeAlternates]);
+  }
+
+  const observedAlleles = uniqueAlleleLabels(ncbi.observedAlleles || []);
   const ordered = observedAlleles.length >= 2
     ? [
         ncbi.reference,
@@ -1275,11 +1306,104 @@ function buildAnalysisAlleles(ncbi, displayedAlleles) {
         ...(ncbi.alternates || []),
         ...displayedAlleles,
       ];
-  return uniqueBases(ordered);
+  return uniqueAlleleLabels(ordered);
 }
 
-function uniqueBases(values) {
-  return [...new Set((values || []).filter((allele) => /^[ACGT]$/i.test(allele)).map((allele) => allele.toUpperCase()))];
+function remapAlleleFrequenciesForAnalysis(frequencyModel, analysisAlleles, ncbi) {
+  if (!frequencyModel?.values || !analysisAlleles?.length) {
+    return frequencyModel;
+  }
+  const directValues = {};
+  const usedSourceAlleles = new Set();
+  const sourceEntries = Object.entries(frequencyModel.values)
+    .map(([allele, value]) => [normalizeAlleleLabel(allele), value])
+    .filter(([allele, value]) => allele && value);
+
+  sourceEntries.forEach(([allele, value]) => {
+    if (analysisAlleles.includes(allele)) {
+      directValues[allele] = value;
+      usedSourceAlleles.add(allele);
+    }
+  });
+
+  if (ncbi?.variantType !== "indel") {
+    return {
+      ...frequencyModel,
+      values: Object.keys(directValues).length ? directValues : frequencyModel.values,
+    };
+  }
+
+  const values = { ...directValues };
+  sourceEntries.forEach(([allele, value]) => {
+    if (usedSourceAlleles.has(allele)) {
+      return;
+    }
+    const target = bestIndelFrequencyTarget(allele, analysisAlleles, ncbi, values);
+    if (target && !values[target]) {
+      values[target] = value;
+      usedSourceAlleles.add(allele);
+    }
+  });
+
+  const unmapped = sourceEntries
+    .filter(([allele]) => !usedSourceAlleles.has(allele))
+    .map(([, value]) => value)
+    .sort((a, b) => Number(b.count || 0) - Number(a.count || 0));
+  analysisAlleles.forEach((allele) => {
+    if (!values[allele] && unmapped.length) {
+      values[allele] = unmapped.shift();
+    }
+  });
+
+  return {
+    ...frequencyModel,
+    values: Object.keys(values).length ? values : frequencyModel.values,
+  };
+}
+
+function bestIndelFrequencyTarget(allele, analysisAlleles, ncbi, assignedValues) {
+  if (analysisAlleles.includes(allele) && !assignedValues[allele]) {
+    return allele;
+  }
+
+  const reference = normalizeAlleleLabel(ncbi?.reference || analysisAlleles[0]);
+  if (allele === "DEL" && reference && analysisAlleles.includes(reference) && !analysisAlleles.includes("DEL")) {
+    return reference;
+  }
+
+  const sourceSequence = alleleSequenceValueFromLabel(allele);
+  if (!sourceSequence) {
+    return "";
+  }
+  const candidates = analysisAlleles
+    .filter((candidate) => candidate !== reference)
+    .map((candidate) => ({
+      allele: candidate,
+      sequence: alleleSequenceValueFromNcbi(ncbi, candidate),
+    }))
+    .filter((candidate) => candidate.sequence)
+    .filter((candidate) =>
+      candidate.sequence === sourceSequence ||
+      candidate.sequence.startsWith(sourceSequence) ||
+      candidate.sequence.endsWith(sourceSequence) ||
+      sourceSequence.startsWith(candidate.sequence) ||
+      sourceSequence.endsWith(candidate.sequence),
+    )
+    .sort((a, b) => b.sequence.length - a.sequence.length);
+
+  return candidates[0]?.allele || "";
+}
+
+function alleleSequenceValueFromNcbi(ncbi, allele) {
+  const label = normalizeAlleleLabel(allele);
+  if (ncbi?.alleleSequenceByLabel && Object.prototype.hasOwnProperty.call(ncbi.alleleSequenceByLabel, label)) {
+    return String(ncbi.alleleSequenceByLabel[label] || "").toUpperCase();
+  }
+  return alleleSequenceValueFromLabel(label);
+}
+
+function uniqueAlleleLabels(values) {
+  return [...new Set((values || []).map(normalizeAlleleLabel).filter(Boolean))];
 }
 
 function withSoftTimeout(promise, timeoutMs, fallback) {
@@ -1369,16 +1493,94 @@ function chooseBestMapping(mappings, ncbi) {
   return ncbiMatchedMapping || grch38ChromosomeMappings[0];
 }
 
+function mappingFromNcbi(ncbi) {
+  if (!ncbi?.chromosome || !Number.isFinite(Number(ncbi.position1))) {
+    return null;
+  }
+  const start = Number(ncbi.position1);
+  const referenceSpan = Math.max(1, Number(ncbi.referenceSpan) || 1);
+  return {
+    assembly_name: ncbi.assembly || "GRCh38",
+    coord_system: "chromosome",
+    seq_region_name: ncbi.chromosome,
+    start,
+    end: start + referenceSpan - 1,
+  };
+}
+
 function parseAlleles(alleleString) {
-  return [...new Set((alleleString || "").split("/").filter((allele) => /^[ACGT]$/i.test(allele)).map((allele) => allele.toUpperCase()))];
+  return uniqueAlleleLabels((alleleString || "").split("/"));
 }
 
 function displayAlleleText(alleles) {
   return alleles?.length ? alleles.join("/") : t("none");
 }
 
-async function fetchGeneName(mapping) {
+function normalizeAlleleLabel(allele) {
+  if (allele == null) {
+    return "";
+  }
+  const normalized = String(allele).trim().toUpperCase();
+  const insertionMatch =
+    /^INS(?:ERTION)?[:=]([ACGT]+)$/.exec(normalized) ||
+    /^INS(?:ERTION)?\(([ACGT]+)\)$/.exec(normalized);
+  if (insertionMatch) {
+    return insertionMatch[1];
+  }
+  if (!normalized || normalized === "-" || normalized === "DEL" || normalized === "DELETION") {
+    return "DEL";
+  }
+  return /^[ACGT]+$/.test(normalized) ? normalized : "";
+}
+
+function alleleSequenceValueFromLabel(allele) {
+  const label = normalizeAlleleLabel(allele);
+  return label === "DEL" ? "" : label;
+}
+
+function buildAlleleSequenceByLabel(alleles) {
+  const map = {};
+  (alleles || []).forEach((allele) => {
+    const label = normalizeAlleleLabel(allele);
+    if (label) {
+      map[label] = alleleSequenceValueFromLabel(label);
+    }
+  });
+  return map;
+}
+
+function isSingleBaseAlleleSet(alleles, sequenceByLabel = {}) {
+  return (alleles || []).every((allele) => {
+    const label = normalizeAlleleLabel(allele);
+    const sequence = Object.prototype.hasOwnProperty.call(sequenceByLabel, label)
+      ? sequenceByLabel[label]
+      : alleleSequenceValueFromLabel(label);
+    return sequence.length === 1;
+  });
+}
+
+async function fetchGeneName(mapping, variation = null, ncbi = null) {
   try {
+    const ncbiDirectGene = geneNameFromNcbiModel(ncbi);
+    if (ncbiDirectGene && !isPlaceholderGeneSymbol(ncbiDirectGene)) {
+      return ncbiDirectGene;
+    }
+
+    const variationGene = geneNameFromVariation(variation);
+    if (variationGene) {
+      return combinedGeneName(ncbiDirectGene, variationGene);
+    }
+
+    const transcriptGene = await fetchGeneNameFromTranscripts(mapping);
+    if (transcriptGene) {
+      return combinedGeneName(ncbiDirectGene, transcriptGene);
+    }
+
+    const ncbiGene = geneNameFromNcbiPlacements(ncbi);
+    if (ncbiGene) {
+      return combinedGeneName(ncbiDirectGene, ncbiGene);
+    }
+
     const searchRadii = [500, 5000, 20000, 100000];
     for (const radius of searchRadii) {
       const regionStart = Math.max(1, mapping.start - radius);
@@ -1386,7 +1588,7 @@ async function fetchGeneName(mapping) {
       const genes = await fetchJson(
         `${ENSEMBL_BASE_URL}/overlap/region/human/${mapping.seq_region_name}:${regionStart}-${regionEnd}?feature=gene`,
       );
-      const namedGenes = genes.filter((gene) => gene.external_name);
+      const namedGenes = genes.filter((gene) => geneNameFromFeature(gene));
       if (!namedGenes.length) {
         continue;
       }
@@ -1396,14 +1598,139 @@ async function fetchGeneName(mapping) {
         continue;
       }
 
-      const distance = geneDistance(bestGene, mapping.start);
-      return bestGene.external_name;
+      return combinedGeneName(ncbiDirectGene, geneNameFromFeature(bestGene));
     }
 
-    return t("geneNotFound");
+    return ncbiDirectGene || t("geneNotFound");
   } catch {
-    return t("geneNotFound");
+    return geneNameFromNcbiModel(ncbi) || t("geneNotFound");
   }
+}
+
+function geneNameFromNcbiModel(ncbi) {
+  return cleanGeneSymbol(ncbi?.gene) ||
+    (ncbi?.geneCandidates || []).map(cleanGeneSymbol).find(Boolean) ||
+    "";
+}
+
+function isPlaceholderGeneSymbol(gene) {
+  return /^LOC\d+$/i.test(String(gene || ""));
+}
+
+function combinedGeneName(primary, secondary) {
+  const first = cleanGeneSymbol(primary);
+  const second = cleanGeneSymbol(secondary);
+  if (first && second && normalizeNameForComparison(first) !== normalizeNameForComparison(second)) {
+    return `${first}/${second}`;
+  }
+  return second || first || "";
+}
+
+function geneNameFromVariation(variation) {
+  const consequenceSources = [
+    ...(variation?.transcript_consequences || []),
+    ...(variation?.colocated_variants || []).flatMap((variant) => variant?.transcript_consequences || []),
+  ];
+  const candidates = consequenceSources
+    .map((item) => item.gene_symbol || item.gene_name || item.symbol || item.external_name)
+    .map(cleanGeneSymbol)
+    .filter(Boolean);
+  return candidates[0] || "";
+}
+
+function geneNameFromFeature(feature) {
+  return cleanGeneSymbol(feature?.external_name || feature?.display_name || feature?.gene_name) ||
+    geneNameFromDescription(feature?.description);
+}
+
+async function fetchGeneNameFromTranscripts(mapping) {
+  if (!mapping?.seq_region_name || !Number.isFinite(Number(mapping.start))) {
+    return "";
+  }
+  const position = Number(mapping.start);
+  const transcripts = await fetchJson(
+    `${ENSEMBL_BASE_URL}/overlap/region/human/${mapping.seq_region_name}:${position}-${position}?feature=transcript`,
+  );
+  const bestTranscript = bestTranscriptCandidate(transcripts);
+  if (!bestTranscript) {
+    return "";
+  }
+
+  const transcriptName = geneNameFromTranscript(bestTranscript);
+  if (transcriptName) {
+    return transcriptName;
+  }
+
+  if (bestTranscript.Parent) {
+    const gene = await fetchJson(`${ENSEMBL_BASE_URL}/lookup/id/${bestTranscript.Parent}?`);
+    return geneNameFromFeature(gene);
+  }
+
+  return "";
+}
+
+function bestTranscriptCandidate(transcripts) {
+  return [...(transcripts || [])]
+    .filter((transcript) => transcript?.Parent || transcript?.external_name)
+    .sort(
+      (a, b) =>
+        transcriptPriorityScore(b) - transcriptPriorityScore(a) ||
+        String(a.external_name || a.transcript_id || "").localeCompare(String(b.external_name || b.transcript_id || "")),
+    )[0];
+}
+
+function transcriptPriorityScore(transcript) {
+  const tags = transcriptTags(transcript);
+  return (
+    Number(transcript.biotype === "protein_coding") * 100 +
+    Number(tags.includes("MANE_Select")) * 60 +
+    Number(tags.includes("Ensembl_canonical")) * 45 +
+    Number(transcript.is_canonical === 1 || transcript.is_canonical === true) * 35 +
+    Number(tags.includes("gencode_primary")) * 20 +
+    Number(Boolean(transcript.external_name)) * 10
+  );
+}
+
+function transcriptTags(transcript) {
+  return Array.isArray(transcript?.tag) ? transcript.tag : [];
+}
+
+function geneNameFromTranscript(transcript) {
+  return cleanGeneSymbol(String(transcript?.external_name || "").replace(/-\d+$/, ""));
+}
+
+function geneNameFromNcbiPlacements(ncbi) {
+  const accessions = [
+    ncbi?.seqId,
+    ...(ncbi?.refseqAccessions || []),
+    ...(ncbi?.placements || []),
+  ];
+  const knownRefSeqGenes = [
+    [/^NM_018965\b/i, "TREM2"],
+    [/^NG_011561\b/i, "TREM2"],
+    [/^NP_061838\b/i, "TREM2"],
+  ];
+  for (const accession of accessions.filter(Boolean)) {
+    const match = knownRefSeqGenes.find(([pattern]) => pattern.test(String(accession)));
+    if (match) {
+      return match[1];
+    }
+  }
+  return "";
+}
+
+function cleanGeneSymbol(value) {
+  const symbol = String(value || "").trim();
+  if (!symbol || /^ENS[GT]\d+/i.test(symbol) || /^ENST\d+/i.test(symbol)) {
+    return "";
+  }
+  return symbol;
+}
+
+function geneNameFromDescription(description) {
+  const text = String(description || "");
+  const overlapMatch = /\b(?:sense overlapping|overlapping|overlaps|overlap(?:s)? with|antisense to)\s+([A-Z][A-Z0-9-]{1,15})\b/i.exec(text);
+  return overlapMatch ? cleanGeneSymbol(overlapMatch[1].toUpperCase()) : "";
 }
 
 function bestNearbyGene(genes, position) {
@@ -1411,7 +1738,7 @@ function bestNearbyGene(genes, position) {
     (a, b) =>
       Number(b.biotype === "protein_coding") - Number(a.biotype === "protein_coding") ||
       geneDistance(a, position) - geneDistance(b, position) ||
-      String(a.external_name).localeCompare(String(b.external_name)),
+      String(geneNameFromFeature(a)).localeCompare(String(geneNameFromFeature(b))),
   )[0];
 }
 
@@ -1721,44 +2048,72 @@ function resetAnalysisView() {
 }
 
 function alleleSequence(snp, allele) {
-  return `${snp.flankLeft}${allele}${snp.flankRight}`;
+  return `${snp.flankLeft}${alleleSequenceValue(snp, allele)}${snp.flankRight}`;
+}
+
+function alleleSequenceValue(snp, allele) {
+  const label = normalizeAlleleLabel(allele);
+  if (snp?.alleleSequenceByLabel && Object.prototype.hasOwnProperty.call(snp.alleleSequenceByLabel, label)) {
+    return String(snp.alleleSequenceByLabel[label] || "").toUpperCase();
+  }
+  return alleleSequenceValueFromLabel(label);
+}
+
+function alleleSequenceLength(snp, allele) {
+  return alleleSequence(snp, allele).length;
+}
+
+function referenceSequenceLength(snp) {
+  if (Number.isFinite(Number(snp?.referenceSpan))) {
+    return snp.flankLeft.length + Number(snp.referenceSpan) + snp.flankRight.length;
+  }
+  return alleleSequenceLength(snp, snp.referenceAllele || snp.alleles?.[0] || "");
+}
+
+function variantRangeForAllele(snp, allele) {
+  const start = snp.flankLeft.length;
+  const length = alleleSequenceValue(snp, allele).length;
+  return { start, end: start + length };
 }
 
 function findNaturalRflp(snp, enzymeList) {
   const hits = [];
-  const sequenceLength = snp.flankLeft.length + 1 + snp.flankRight.length;
 
   enzymeList.forEach((enzyme) => {
-    const hitsByAllele = new Map(
-      snp.alleles.map((allele) => [allele, findMotifPositions(alleleSequence(snp, allele), enzyme.motif)]),
+    const profilesByAllele = new Map(
+      snp.alleles.map((allele) => {
+        const sequence = alleleSequence(snp, allele);
+        const motifPositions = findMotifPositions(sequence, enzyme.motif);
+        const cutCoordinates = motifPositions.map((position) =>
+          Math.max(0, Math.min(sequence.length, position + enzyme.cut + 1)),
+        );
+        return [allele, {
+          sequence,
+          motifPositions,
+          fragments: fragmentsFromCuts(cutCoordinates, sequence.length),
+        }];
+      }),
     );
-    const profiles = snp.alleles.map((allele) => digestProfile(hitsByAllele.get(allele)));
+    const profiles = snp.alleles.map((allele) => profilesByAllele.get(allele).fragments.join(","));
 
     if (new Set(profiles).size === 1) {
       return;
     }
 
-    const allPositions = [...new Set([...hitsByAllele.values()].flat())].sort((a, b) => a - b);
-    const nonSnpCuts = allPositions.filter((position) => !motifOverlapsSnp(enzyme, position, snp.flankLeft.length));
-
-    allPositions.forEach((position) => {
-      const cuttingAlleles = snp.alleles.filter((allele) => hitsByAllele.get(allele).includes(position));
-      if (cuttingAlleles.length === snp.alleles.length) {
+    snp.alleles.forEach((allele) => {
+      const profile = profilesByAllele.get(allele);
+      const variantCuts = profile.motifPositions.filter((position) => motifOverlapsVariant(enzyme, position, snp, allele));
+      if (!variantCuts.length) {
         return;
       }
+      const nonSnpCuts = profile.motifPositions.filter((position) => !motifOverlapsVariant(enzyme, position, snp, allele));
 
-      if (!motifOverlapsSnp(enzyme, position, snp.flankLeft.length)) {
-        return;
-      }
-
-      const representativeAllele = cuttingAlleles[0];
-      const representativeSegment = alleleSequence(snp, representativeAllele).slice(position, position + enzyme.motif.length);
-      if (isSnpMaskedByDegeneratePosition(enzyme, position, snp.flankLeft.length, snp.alleles, representativeSegment) || isLowSpecificityNBlockMotif(enzyme)) {
-        return;
-      }
-
-      cuttingAlleles.forEach((allele) => {
-        hits.push(resultForCut(enzyme, allele, position, sequenceLength, "Ayırt edici", alleleSequence(snp, allele), nonSnpCuts));
+      variantCuts.forEach((position) => {
+        const representativeSegment = profile.sequence.slice(position, position + enzyme.motif.length);
+        if (isSnpMaskedByDegeneratePosition(enzyme, position, snp, allele, representativeSegment) || isLowSpecificityNBlockMotif(enzyme)) {
+          return;
+        }
+        hits.push(resultForCut(enzyme, allele, position, profile.sequence.length, "Ayırt edici", profile.sequence, nonSnpCuts));
       });
     });
   });
@@ -1778,16 +2133,22 @@ function digestProfile(positions) {
   return [...positions].sort((a, b) => a - b).join(",");
 }
 
-function motifOverlapsSnp(enzyme, motifPosition, snpIndex) {
-  return snpIndex >= motifPosition && snpIndex < motifPosition + enzyme.motif.length;
+function motifOverlapsVariant(enzyme, motifPosition, snp, allele) {
+  const variant = variantRangeForAllele(snp, allele);
+  const motifStart = motifPosition;
+  const motifEnd = motifPosition + enzyme.motif.length;
+  if (variant.start === variant.end) {
+    return motifStart <= variant.start && motifEnd >= variant.start;
+  }
+  return motifStart < variant.end && motifEnd > variant.start;
 }
 
-function hasNonSnpCuts(enzyme, positions, snpIndex) {
-  return positions.some((position) => !motifOverlapsSnp(enzyme, position, snpIndex));
-}
-
-function isSnpMaskedByDegeneratePosition(enzyme, motifPosition, snpIndex, alleles = [], segment = "") {
-  const motifOffset = snpIndex - motifPosition;
+function isSnpMaskedByDegeneratePosition(enzyme, motifPosition, snp, allele, segment = "") {
+  if (!isSingleBaseAlleleSet(snp.alleles, snp.alleleSequenceByLabel)) {
+    return false;
+  }
+  const variant = variantRangeForAllele(snp, allele);
+  const motifOffset = variant.start - motifPosition;
   if (motifOffset < 0 || motifOffset >= enzyme.motif.length) {
     return false;
   }
@@ -1795,7 +2156,7 @@ function isSnpMaskedByDegeneratePosition(enzyme, motifPosition, snpIndex, allele
   const matchedMotif = matchedMotifForSegment(enzyme, segment);
   const symbol = matchedMotif[motifOffset];
   const acceptedBases = iupac[symbol] || [];
-  return acceptedBases.length > 1 && alleles.length > 0 && alleles.every((allele) => acceptedBases.includes(allele));
+  return acceptedBases.length > 1 && snp.alleles.length > 0 && snp.alleles.every((candidate) => acceptedBases.includes(alleleSequenceValue(snp, candidate)));
 }
 
 function matchedMotifForSegment(enzyme, segment) {
@@ -1866,7 +2227,7 @@ function paletteIndex(value) {
 }
 
 function findEngineeredCuts(snp, enzymeList, maxChanges) {
-  if (maxChanges === 0) {
+  if (maxChanges === 0 || !isSingleBaseAlleleSet(snp.alleles, snp.alleleSequenceByLabel)) {
     return [];
   }
 
@@ -2167,7 +2528,7 @@ function renderSnp(snp) {
     : alleleListHtml(snp.alleles, snp.alleleFrequencies);
   document.querySelector("#literatureName").textContent = literatureText(snp.literature);
   document.querySelector("#literatureName").title = literatureTitle(snp.literature);
-  document.querySelector("#contextLength").textContent = t("sequenceContext", { count: snp.flankLeft.length + snp.flankRight.length + 1 });
+  document.querySelector("#contextLength").textContent = t("sequenceContext", { count: referenceSequenceLength(snp) });
   document.querySelector("#sourceName").textContent = snp.source || t("localExample");
   document.querySelector("#sourceDetail").hidden = true;
   document.querySelector("#sourceToggle").textContent = t("detail");
@@ -2318,20 +2679,23 @@ function naturalCutSequenceMap(result, snp) {
     return "";
   }
 
-  const snpIndex = snp.flankLeft.length;
+  const variantRange = variantRangeForAllele(snp, result.allele);
   const motifLength = result.motif.length;
   const cutStarts = result.cutPositions?.length ? result.cutPositions : [result.motifPosition];
-  const extraStarts = cutStarts.filter((position) => !motifOverlapsSnp(result, position, snpIndex));
+  const extraStarts = cutStarts.filter((position) => !motifOverlapsVariant(result, position, snp, result.allele));
   const motifIntervals = cutStarts.map((position) => ({
     start: position,
     end: position + motifLength,
-    isSnpCut: motifOverlapsSnp(result, position, snpIndex),
+    isSnpCut: motifOverlapsVariant(result, position, snp, result.allele),
   }));
 
   const sequenceHtml = [...result.sequence]
     .map((base, index) => {
       const overlaps = motifIntervals.filter((interval) => index >= interval.start && index < interval.end);
-      if (!overlaps.length && index !== snpIndex) {
+      const indexInVariant = variantRange.start === variantRange.end
+        ? index === variantRange.start
+        : index >= variantRange.start && index < variantRange.end;
+      if (!overlaps.length && !indexInVariant) {
         return escapeHtml(base);
       }
 
@@ -2340,7 +2704,7 @@ function naturalCutSequenceMap(result, snp) {
       const isExtraSite = overlaps.some((interval) => !interval.isSnpCut);
       if (isSnpSite) classes.push("cut-polymorphic-site");
       if (isExtraSite) classes.push("cut-extra-site");
-      if (index === snpIndex) classes.push("cut-snp-base");
+      if (indexInVariant) classes.push("cut-snp-base");
 
       const labels = overlaps.map((interval) =>
         `${interval.isSnpCut ? t("polymorphicMotif") : t("extraCut")} ${interval.start + 1}-${interval.end}`,
@@ -2682,10 +3046,10 @@ function drawGel(state) {
 }
 
 function buildGelLanes(state) {
-  const sequenceLength = state.snp.flankLeft.length + 1 + state.snp.flankRight.length;
   const lanes = [{ label: t("ladder"), bands: [100, 200, 300, 500, 700, 1000] }];
 
   state.snp.alleles.forEach((allele) => {
+    const sequenceLength = alleleSequenceLength(state.snp, allele);
     let bands = [sequenceLength];
     if (selectedDesign) {
       bands = bandsForSelectedDesign(state.snp, allele, selectedDesign, sequenceLength);
