@@ -78,7 +78,7 @@ const complement = {
   N: "N",
 };
 
-const ENSEMBL_BASE_URL = "https://rest.ensembl.org";
+const ENSEMBL_BASE_URL = "/api/ensembl";
 const DEFAULT_FLANK_SIZE = 30;
 const MIN_FLANK_SIZE = 18;
 const MAX_FLANK_SIZE = 40;
@@ -97,7 +97,7 @@ const INVALID_INPUT_MESSAGE = "Geçerli bir rsID ya da SNP dizisi girilmedi; ana
 const SUPPORTED_LANGUAGES = ["tr", "en"];
 const TRAKCUT_OWNER = Object.freeze({
   owner: "Mustafa Yildiz",
-  publisher: "Yıldız Inc.",
+  publisher: "YıldızLab",
   contact: "myildiz@live.com",
   copyright: "Copyright © 2026 Mustafa Yildiz. All rights reserved.",
 });
@@ -131,6 +131,7 @@ const requestCache = new Map();
 const snpResultCache = new Map();
 const ncbiAlleleCache = new Map();
 const pubmedCache = new Map();
+const MAX_CLIENT_CACHE_ENTRIES = 250;
 const ENZYME_STORAGE_KEY = "trakcutEnzymeCatalogV1";
 
 const translations = {
@@ -215,7 +216,7 @@ const translations = {
     aboutPublisher: "Yayımcı",
     aboutCopyright: "Telif",
     aboutOwnerValue: "Mustafa Yıldız",
-    aboutPublisherValue: "Yıldız Inc.",
+    aboutPublisherValue: "YıldızLab",
     aboutCopyrightValue: "© 2026 Mustafa Yıldız. Tüm hakları saklıdır.",
     aboutOk: "Tamam",
     aboutUpdateIdle: "Henüz güncelleme kontrolü yapılmadı.",
@@ -299,6 +300,7 @@ const translations = {
     contactTitle: "Hata bildirimi ve destek",
     contactBody: "Hatalar, veri sorunları veya ek özellik istekleri için iletişime geçebilirsiniz.",
     contactName: "Mustafa Yıldız",
+    contactPublisher: "YıldızLab",
     contactAffiliation: "Trakya Üniversitesi Tıp Fakültesi, Biyofizik Anabilim Dalı",
     contactAddress: "22030 AD Merkez/Edirne",
     contactEmail: "myildiz@live.com",
@@ -385,7 +387,7 @@ const translations = {
     aboutPublisher: "Publisher",
     aboutCopyright: "Copyright",
     aboutOwnerValue: "Mustafa Yildiz",
-    aboutPublisherValue: "Yıldız Inc.",
+    aboutPublisherValue: "YıldızLab",
     aboutCopyrightValue: "© 2026 Mustafa Yildiz. All rights reserved.",
     aboutOk: "OK",
     aboutUpdateIdle: "No update check has been run yet.",
@@ -469,6 +471,7 @@ const translations = {
     contactTitle: "Feedback and support",
     contactBody: "For error reports, data issues, or additional feature requests, please get in touch.",
     contactName: "Mustafa Yildiz",
+    contactPublisher: "YıldızLab",
     contactAffiliation: "Trakya University Faculty of Medicine, Department of Biophysics",
     contactAddress: "22030 AD Merkez/Edirne, Turkey",
     contactEmail: "myildiz@live.com",
@@ -541,6 +544,7 @@ function applyLanguage() {
   setText("#contactTitle", t("contactTitle"));
   setText("#contactBody", t("contactBody"));
   setText("#contactName", t("contactName"));
+  setText("#contactPublisher", t("contactPublisher"));
   setText("#contactAffiliation", t("contactAffiliation"));
   setText("#contactAddress", t("contactAddress"));
   setText("#contactEmail", t("contactEmail"));
@@ -1090,13 +1094,22 @@ function updateDownloadLink(data = {}) {
   if (!aboutDownloadLink) {
     return;
   }
-  const hasDownload = Boolean(data.updateAvailable && data.downloadUrl);
+  const hasDownload = Boolean(data.updateAvailable && data.downloadUrl && isSafeDownloadUrl(data.downloadUrl));
   aboutDownloadLink.hidden = !hasDownload;
   aboutDownloadLink.textContent = t("downloadUpdate");
   if (hasDownload) {
     aboutDownloadLink.href = data.downloadUrl;
   } else {
     aboutDownloadLink.removeAttribute("href");
+  }
+}
+
+function isSafeDownloadUrl(value) {
+  try {
+    const parsed = new URL(value, window.location.origin);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
   }
 }
 
@@ -1117,6 +1130,16 @@ function saveEnzymeCatalogToStorage(data) {
     );
   } catch {
     // Local storage is only a speed boost; analysis still works without it.
+  }
+}
+
+function setBoundedCache(cache, key, value, maxEntries = MAX_CLIENT_CACHE_ENTRIES) {
+  if (cache.has(key)) {
+    cache.delete(key);
+  }
+  cache.set(key, value);
+  while (cache.size > maxEntries) {
+    cache.delete(cache.keys().next().value);
   }
 }
 
@@ -1189,7 +1212,7 @@ async function fetchSnpFromEnsembl(rsId, flankSize) {
     snpResultCache.delete(cacheKey);
     throw error;
   });
-  snpResultCache.set(cacheKey, request);
+  setBoundedCache(snpResultCache, cacheKey, request);
   return request;
 }
 
@@ -1441,7 +1464,7 @@ async function fetchNcbiAlleles(rsId) {
         ncbiAlleleCache.delete(cacheKey);
         return null;
       });
-    ncbiAlleleCache.set(cacheKey, request);
+    setBoundedCache(ncbiAlleleCache, cacheKey, request);
     return request;
   } catch {
     ncbiAlleleCache.delete(cacheKey);
@@ -1467,7 +1490,7 @@ async function fetchPubMedLiterature(rsId) {
         pubmedCache.delete(cacheKey);
         return null;
       });
-    pubmedCache.set(cacheKey, request);
+    setBoundedCache(pubmedCache, cacheKey, request);
     return request;
   } catch {
     pubmedCache.delete(cacheKey);
@@ -1560,57 +1583,41 @@ function isSingleBaseAlleleSet(alleles, sequenceByLabel = {}) {
 }
 
 async function fetchGeneName(mapping, variation = null, ncbi = null) {
-  try {
-    const ncbiDirectGene = geneNameFromNcbiModel(ncbi);
-    if (ncbiDirectGene && !isPlaceholderGeneSymbol(ncbiDirectGene)) {
-      return ncbiDirectGene;
-    }
-
-    const variationGene = geneNameFromVariation(variation);
-    if (variationGene) {
-      return combinedGeneName(ncbiDirectGene, variationGene);
-    }
-
-    const transcriptGene = await fetchGeneNameFromTranscripts(mapping);
-    if (transcriptGene) {
-      return combinedGeneName(ncbiDirectGene, transcriptGene);
-    }
-
-    const ncbiGene = geneNameFromNcbiPlacements(ncbi);
-    if (ncbiGene) {
-      return combinedGeneName(ncbiDirectGene, ncbiGene);
-    }
-
-    const searchRadii = [500, 5000, 20000, 100000];
-    for (const radius of searchRadii) {
-      const regionStart = Math.max(1, mapping.start - radius);
-      const regionEnd = mapping.end + radius;
-      const genes = await fetchJson(
-        `${ENSEMBL_BASE_URL}/overlap/region/human/${mapping.seq_region_name}:${regionStart}-${regionEnd}?feature=gene`,
-      );
-      const namedGenes = genes.filter((gene) => geneNameFromFeature(gene));
-      if (!namedGenes.length) {
-        continue;
-      }
-
-      const bestGene = bestNearbyGene(namedGenes, mapping.start);
-      if (!bestGene) {
-        continue;
-      }
-
-      return combinedGeneName(ncbiDirectGene, geneNameFromFeature(bestGene));
-    }
-
-    return ncbiDirectGene || t("geneNotFound");
-  } catch {
-    return geneNameFromNcbiModel(ncbi) || t("geneNotFound");
+  const ncbiDirectGene = geneNameFromNcbiModel(ncbi);
+  if (ncbiDirectGene && !isPlaceholderGeneSymbol(ncbiDirectGene)) {
+    return ncbiDirectGene;
   }
+
+  const variationGene = geneNameFromVariation(variation);
+  if (variationGene) {
+    return combinedGeneName(ncbiDirectGene, variationGene);
+  }
+
+  const ncbiGene = geneNameFromNcbiPlacements(ncbi);
+  if (ncbiGene) {
+    return combinedGeneName(ncbiDirectGene, ncbiGene);
+  }
+
+  const nearbyGene = await fetchGeneNameFromNearbyGenes(mapping).catch(() => "");
+  if (nearbyGene) {
+    return combinedGeneName(ncbiDirectGene, nearbyGene);
+  }
+
+  const transcriptGene = await fetchGeneNameFromTranscripts(mapping).catch(() => "");
+  if (transcriptGene) {
+    return combinedGeneName(ncbiDirectGene, transcriptGene);
+  }
+
+  return ncbiDirectGene || t("geneNotFound");
 }
 
-function geneNameFromNcbiModel(ncbi) {
-  return cleanGeneSymbol(ncbi?.gene) ||
-    (ncbi?.geneCandidates || []).map(cleanGeneSymbol).find(Boolean) ||
-    "";
+function geneNameFromNcbiModel(ncbi, { allowPlaceholder = true } = {}) {
+  const candidates = [
+    ncbi?.gene,
+    ...(ncbi?.geneCandidates || []),
+  ].map(cleanGeneSymbol).filter(Boolean);
+  const namedGene = candidates.find((gene) => !isPlaceholderGeneSymbol(gene));
+  return namedGene || (allowPlaceholder ? candidates[0] || "" : "");
 }
 
 function isPlaceholderGeneSymbol(gene) {
@@ -1620,6 +1627,9 @@ function isPlaceholderGeneSymbol(gene) {
 function combinedGeneName(primary, secondary) {
   const first = cleanGeneSymbol(primary);
   const second = cleanGeneSymbol(secondary);
+  if (isPlaceholderGeneSymbol(first) && second) {
+    return second;
+  }
   if (first && second && normalizeNameForComparison(first) !== normalizeNameForComparison(second)) {
     return `${first}/${second}`;
   }
@@ -1666,6 +1676,30 @@ async function fetchGeneNameFromTranscripts(mapping) {
     return geneNameFromFeature(gene);
   }
 
+  return "";
+}
+
+async function fetchGeneNameFromNearbyGenes(mapping) {
+  if (!mapping?.seq_region_name || !Number.isFinite(Number(mapping.start))) {
+    return "";
+  }
+  const searchRadii = [500, 5000, 20000, 100000];
+  for (const radius of searchRadii) {
+    const regionStart = Math.max(1, mapping.start - radius);
+    const regionEnd = mapping.end + radius;
+    const genes = await fetchJson(
+      `${ENSEMBL_BASE_URL}/overlap/region/human/${mapping.seq_region_name}:${regionStart}-${regionEnd}?feature=gene`,
+    ).catch(() => []);
+    const namedGenes = genes.filter((gene) => geneNameFromFeature(gene));
+    if (!namedGenes.length) {
+      continue;
+    }
+
+    const bestGene = bestNearbyGene(namedGenes, mapping.start);
+    if (bestGene) {
+      return geneNameFromFeature(bestGene);
+    }
+  }
   return "";
 }
 
@@ -1970,7 +2004,8 @@ function promoterDistance(gene, position) {
 async function fetchJson(url) {
   const cacheKey = `json:${url}`;
   if (!requestCache.has(cacheKey)) {
-    requestCache.set(
+    setBoundedCache(
+      requestCache,
       cacheKey,
       fetchWithTimeout(url, {
         headers: {
@@ -1995,7 +2030,8 @@ async function fetchJson(url) {
 async function fetchText(url, accept) {
   const cacheKey = `text:${accept || "text/plain"}:${url}`;
   if (!requestCache.has(cacheKey)) {
-    requestCache.set(
+    setBoundedCache(
+      requestCache,
       cacheKey,
       fetchWithTimeout(url, {
         headers: { Accept: accept || "text/plain" },
@@ -2003,7 +2039,18 @@ async function fetchText(url, accept) {
         if (!response.ok) {
           throw new Error(`Ensembl dizi yanıtı başarısız: ${response.status}`);
         }
-        return response.text();
+        return response.text().then((text) => {
+          const contentType = response.headers.get("content-type") || "";
+          if (contentType.includes("application/json") || text.trim().startsWith("{")) {
+            try {
+              const payload = JSON.parse(text);
+              return String(payload.seq || payload.sequence || text);
+            } catch {
+              return text;
+            }
+          }
+          return text;
+        });
       }).catch((error) => {
         requestCache.delete(cacheKey);
         throw error;
@@ -2051,6 +2098,10 @@ function alleleSequence(snp, allele) {
   return `${snp.flankLeft}${alleleSequenceValue(snp, allele)}${snp.flankRight}`;
 }
 
+function alleleSequenceMap(snp) {
+  return new Map((snp.alleles || []).map((allele) => [allele, alleleSequence(snp, allele)]));
+}
+
 function alleleSequenceValue(snp, allele) {
   const label = normalizeAlleleLabel(allele);
   if (snp?.alleleSequenceByLabel && Object.prototype.hasOwnProperty.call(snp.alleleSequenceByLabel, label)) {
@@ -2078,12 +2129,14 @@ function variantRangeForAllele(snp, allele) {
 
 function findNaturalRflp(snp, enzymeList) {
   const hits = [];
+  const sequencesByAllele = alleleSequenceMap(snp);
+  const motifPositionFor = motifPositionCache(sequencesByAllele);
 
   enzymeList.forEach((enzyme) => {
     const profilesByAllele = new Map(
       snp.alleles.map((allele) => {
-        const sequence = alleleSequence(snp, allele);
-        const motifPositions = findMotifPositions(sequence, enzyme.motif);
+        const sequence = sequencesByAllele.get(allele);
+        const motifPositions = motifPositionFor(allele, enzyme);
         const cutCoordinates = motifPositions.map((position) =>
           Math.max(0, Math.min(sequence.length, position + enzyme.cut + 1)),
         );
@@ -2110,7 +2163,7 @@ function findNaturalRflp(snp, enzymeList) {
 
       variantCuts.forEach((position) => {
         const representativeSegment = profile.sequence.slice(position, position + enzyme.motif.length);
-        if (isSnpMaskedByDegeneratePosition(enzyme, position, snp, allele, representativeSegment) || isLowSpecificityNBlockMotif(enzyme)) {
+        if (isSnpMaskedByDegeneratePosition(enzyme, position, snp, allele, representativeSegment) || isLowSpecificityNBlockMotif(enzyme, position, snp, allele, representativeSegment)) {
           return;
         }
         hits.push(resultForCut(enzyme, allele, position, profile.sequence.length, "Ayırt edici", profile.sequence, nonSnpCuts));
@@ -2172,8 +2225,24 @@ function matchedMotifForSegment(enzyme, segment) {
   return enzyme.motif;
 }
 
-function isLowSpecificityNBlockMotif(enzyme) {
-  return /^GGN+CC$/.test(enzyme.motif) || /^CCN+GG$/.test(enzyme.motif) || /N{4,}/.test(enzyme.motif);
+function isLowSpecificityNBlockMotif(enzyme, motifPosition, snp, allele, segment = "") {
+  if (!isSingleBaseAlleleSet(snp.alleles, snp.alleleSequenceByLabel)) {
+    return false;
+  }
+  const variant = variantRangeForAllele(snp, allele);
+  const motifOffset = variant.start - motifPosition;
+  if (motifOffset < 0 || motifOffset >= enzyme.motif.length) {
+    return false;
+  }
+
+  const matchedMotif = matchedMotifForSegment(enzyme, segment);
+  const symbol = matchedMotif[motifOffset];
+  const acceptedBases = iupac[symbol] || [];
+  if (acceptedBases.length <= 1) {
+    return false;
+  }
+
+  return /^GGN+CC$/.test(matchedMotif) || /^CCN+GG$/.test(matchedMotif) || /N{4,}/.test(matchedMotif);
 }
 
 function resultForCut(enzyme, allele, motifPosition, sequenceLength, type, sequence, nonSnpCuts = []) {
@@ -2232,38 +2301,53 @@ function findEngineeredCuts(snp, enzymeList, maxChanges) {
   }
 
   const results = [];
+  const commercialEnzymes = enzymeList.filter((enzyme) => enzyme.commercial);
+  const sequencesByAllele = alleleSequenceMap(snp);
+  const originalMotifPositionFor = motifPositionCache(sequencesByAllele);
   const snpIndex = snp.flankLeft.length;
   const windowStart = Math.max(0, snpIndex - 14);
   const windowEnd = snpIndex + 15;
 
   snp.alleles.forEach((allele) => {
-    const sequence = alleleSequence(snp, allele);
-    enzymeList.forEach((enzyme) => {
-      for (let start = windowStart; start <= windowEnd - enzyme.motif.length; start += 1) {
+    const sequence = sequencesByAllele.get(allele);
+    commercialEnzymes.forEach((enzyme) => {
+      const motifLength = enzyme.motif.length;
+      const maxStart = windowEnd - motifLength;
+      if (maxStart < windowStart) {
+        return;
+      }
+      for (let start = windowStart; start <= maxStart; start += 1) {
+        if (!overlapsSnp(start, motifLength, snpIndex)) {
+          continue;
+        }
         const segment = sequence.slice(start, start + enzyme.motif.length);
         const changes = changesToMotif(segment, enzyme.motif);
-        if (changes.length > 0 && changes.length <= maxChanges && overlapsSnp(start, enzyme.motif.length, snpIndex)) {
+        if (changes.length > 0 && changes.length <= maxChanges) {
           const otherAllele = snp.alleles.find((candidate) => candidate !== allele);
           const discriminatesAllele = snp.alleles
             .filter((candidate) => candidate !== allele)
             .some((candidate) => {
-              const otherSegment = alleleSequence(snp, candidate).slice(start, start + enzyme.motif.length);
+              const otherSegment = sequencesByAllele.get(candidate).slice(start, start + enzyme.motif.length);
               const otherChanges = changesToMotif(otherSegment, enzyme.motif);
               return otherChanges.length !== changes.length || otherChanges.some((change, index) => change.to !== changes[index]?.to);
             });
+          if (!otherAllele || !discriminatesAllele) {
+            continue;
+          }
           const engineeredSequence = applyWindowChanges(sequence, start, changes);
           const engineeredCuts = findMotifPositions(engineeredSequence, enzyme.motif);
-          const offTargetCuts = engineeredCuts.filter((position) => position !== start);
-          const alleleCutProfiles = snp.alleles.map((candidate) => {
-            const candidateSequence = candidate === allele
-              ? engineeredSequence
-              : alleleSequence(snp, candidate);
-            return findMotifPositions(candidateSequence, enzyme.motif);
-          });
-          const hasExtraCuts = alleleCutProfiles.some((positions, profileIndex) => {
-            const candidateAllele = snp.alleles[profileIndex];
+          if (engineeredCuts.length !== 1 || engineeredCuts[0] !== start) {
+            continue;
+          }
+          const hasExtraCuts = snp.alleles.some((candidateAllele) => {
+            const positions = candidateAllele === allele
+              ? engineeredCuts
+              : originalMotifPositionFor(candidateAllele, enzyme);
             return positions.some((position) => candidateAllele !== allele || position !== start);
           });
+          if (hasExtraCuts) {
+            continue;
+          }
           const targetBands = fragmentsFromCuts(
             engineeredCuts.map((position) => Math.max(0, Math.min(sequence.length, position + enzyme.cut + 1))),
             sequence.length,
@@ -2271,7 +2355,7 @@ function findEngineeredCuts(snp, enzymeList, maxChanges) {
           const uncutBands = [sequence.length];
           const gelDiscriminates = digestBandsDiffer(targetBands, uncutBands);
 
-          if (otherAllele && discriminatesAllele && engineeredCuts.length === 1 && offTargetCuts.length === 0 && !hasExtraCuts && gelDiscriminates) {
+          if (gelDiscriminates) {
             results.push({
               enzyme: enzyme.name,
               supplierText: supplierText(enzyme),
@@ -2296,6 +2380,17 @@ function findEngineeredCuts(snp, enzymeList, maxChanges) {
 
   return dedupeEngineered(results)
     .sort((a, b) => a.changes.length - b.changes.length || (b.priority || 0) - (a.priority || 0) || b.score - a.score);
+}
+
+function motifPositionCache(sequencesByAllele) {
+  const cache = new Map();
+  return (allele, enzyme) => {
+    const key = `${allele}\u0000${enzyme.name}\u0000${enzyme.motif}`;
+    if (!cache.has(key)) {
+      cache.set(key, findMotifPositions(sequencesByAllele.get(allele) || "", enzyme.motif));
+    }
+    return cache.get(key);
+  };
 }
 
 function buildPrioritizedDesigns(natural, engineered, maxChanges) {
@@ -2532,7 +2627,7 @@ function renderSnp(snp) {
   document.querySelector("#sourceName").textContent = snp.source || t("localExample");
   document.querySelector("#sourceDetail").hidden = true;
   document.querySelector("#sourceToggle").textContent = t("detail");
-  document.querySelector("#sequenceBox").innerHTML = `${snp.flankLeft}<span class="base-snp">[${(snp.displayAlleles || snp.alleles).join("/")}]</span>${snp.flankRight}`;
+  document.querySelector("#sequenceBox").innerHTML = `${escapeHtml(snp.flankLeft)}<span class="base-snp">[${(snp.displayAlleles || snp.alleles).map(escapeHtml).join("/")}]</span>${escapeHtml(snp.flankRight)}`;
 }
 
 function renderRegion(region) {
@@ -2619,29 +2714,6 @@ function literatureTitle(literature) {
   return literature.aliases
     .map((alias) => `PMID ${alias.pmid}: ${alias.title}`)
     .join("\n");
-}
-
-function renderNatural(results) {
-  const body = document.querySelector("#naturalResults");
-  if (!results.length) {
-    body.innerHTML = `<tr><td class="empty-row" colspan="7">${t("noNatural")}</td></tr>`;
-    return;
-  }
-
-  body.innerHTML = results
-    .map(
-      (result) => `<tr>
-        <td><strong>${result.enzyme}</strong></td>
-        <td>${result.motif}</td>
-        <td><span class="tag">${result.allele}</span></td>
-        <td>${result.type}</td>
-        <td>${supplierBadge(result)}</td>
-        <td title="${result.matchExplanation}">${result.highlightedSegment || "-"}</td>
-        <td>${result.position}</td>
-        <td>${result.fragments.join(" bp / ")} bp</td>
-      </tr>`,
-    )
-    .join("");
 }
 
 function motifExplanation(motif, segment) {
@@ -2735,7 +2807,7 @@ function isomerBadge(result) {
   const title = result.isomerTitle || result.enzyme;
   const text = isomerText(result.isomerText);
   const className = result.isomerClass ? "isomer-badge grouped" : "isomer-badge";
-  return `<span class="${className}" title="${title}">${text}</span>`;
+  return `<span class="${escapeHtml(className)}" title="${escapeHtml(title)}">${escapeHtml(text)}</span>`;
 }
 
 function isomerText(value) {
@@ -2836,9 +2908,9 @@ function naturalGroupDetailHtml(group) {
           <strong>${escapeHtml(result.enzyme)} ${escapeHtml(result.motif)}</strong>
         </div>
         <div class="detail-grid">
-          <span><strong>${t("type")}</strong>${resultTypeText(result.type)}${result.warningText ? `<span class="warning-chip">${t("extraCut")}</span>` : ""}</span>
-          <span><strong>${t("position")}</strong>${result.position}</span>
-          <span><strong>${t("windowFragments")}</strong>${result.fragments.join(" bp / ")} bp</span>
+          <span><strong>${t("type")}</strong>${escapeHtml(resultTypeText(result.type))}${result.warningText ? `<span class="warning-chip">${t("extraCut")}</span>` : ""}</span>
+          <span><strong>${t("position")}</strong>${escapeHtml(result.position)}</span>
+          <span><strong>${t("windowFragments")}</strong>${escapeHtml(result.fragments.join(" bp / "))} bp</span>
         </div>
         ${naturalCutSequenceMap(result, currentState?.snp)}
       </section>`,
@@ -2910,42 +2982,6 @@ function renderEngineered(results) {
   renderDesignGroup("#twoBaseDesignResults", results.filter((result) => result.changeCount === 2), t("noTwoBase"));
 }
 
-function renderDesignGroup(selector, results, emptyMessage) {
-  const body = document.querySelector(selector);
-  if (!results.length) {
-    body.innerHTML = `<tr><td class="empty-row" colspan="8">${emptyMessage}</td></tr>`;
-    return;
-  }
-
-  body.innerHTML = results
-    .map(
-      (result) => `<tr class="design-row" data-design-id="${result.id}">
-        <td><strong>${result.enzyme}</strong></td>
-        <td><span class="tag">${result.allele}</span></td>
-        <td>${result.changeCount} baz</td>
-        <td>${result.changeText}</td>
-        <td>${result.locusText}</td>
-        <td>${result.scoreText}</td>
-        <td>${supplierBadge(result)}</td>
-        <td>${result.motif}</td>
-      </tr>`,
-    )
-    .join("");
-
-  body.querySelectorAll(".design-row").forEach((row) => {
-    row.addEventListener("click", () => {
-      const design = currentState?.prioritized.find((item) => item.id === row.dataset.designId);
-      if (design) {
-        selectedDesign = design;
-        document.querySelectorAll(".design-row.selected").forEach((selected) => selected.classList.remove("selected"));
-        row.classList.add("selected");
-        drawGel(currentState);
-        document.querySelector("[data-tab='gel']").click();
-      }
-    });
-  });
-}
-
 function scoreValue(result) {
   if (result.type === "natural") {
     return 1000;
@@ -2962,16 +2998,16 @@ function renderDesignGroup(selector, results, emptyMessage) {
 
   body.innerHTML = results
     .map(
-      (result) => `<tr class="design-row ${result.isomerClass || ""}" data-design-id="${result.id}">
-        <td><strong>${result.enzyme}</strong></td>
+      (result) => `<tr class="design-row ${escapeHtml(result.isomerClass || "")}" data-design-id="${escapeHtml(result.id)}">
+        <td><strong>${escapeHtml(result.enzyme)}</strong></td>
         <td>${isomerBadge(result)}</td>
-        <td><span class="tag">${result.allele}</span></td>
-        <td>${result.changeCount} baz</td>
-        <td>${result.changeText}</td>
-        <td>${result.locusText}</td>
-        <td>${result.scoreText}</td>
+        <td><span class="tag">${escapeHtml(result.allele)}</span></td>
+        <td>${escapeHtml(result.changeCount)} baz</td>
+        <td>${escapeHtml(result.changeText)}</td>
+        <td>${escapeHtml(result.locusText)}</td>
+        <td>${escapeHtml(result.scoreText)}</td>
         <td>${supplierBadge(result)}</td>
-        <td>${result.motif}</td>
+        <td>${escapeHtml(result.motif)}</td>
       </tr>`,
     )
     .join("");
@@ -3002,7 +3038,7 @@ function supplierBadge(result) {
   const className = result.commercial ? "supplier-badge commercial" : "supplier-badge research";
   const label = result.commercial ? t("commercial") : t("research");
   const detail = result.supplierCodes ? supplierText(result) : result.supplierText;
-  return `<span class="${className}">${label}</span><span class="supplier-detail">${detail}</span>`;
+  return `<span class="${escapeHtml(className)}">${escapeHtml(label)}</span><span class="supplier-detail">${escapeHtml(detail)}</span>`;
 }
 
 function drawGel(state) {

@@ -50,7 +50,7 @@ TrakCut masaustu uygulamasindaki `About > Check for updates` dugmesi bir GitHub 
 4. `latest.json` dosyasini repo kok dizinine yukleyin.
 5. `package.json` icindeki `build.extraMetadata.trakcut.updateManifestUrl` alanina `latest.json` dosyasinin Raw GitHub adresini yazin ve exe'yi bir kez yeniden olusturun.
 
-Not: Windows'ta "Verified publisher" olarak gorunmek icin Yildiz Inc. adina bir kod imzalama sertifikasi gerekir. Bu paket installer metadata'sina yayimci bilgisini yazar, ancak sertifika olmadan Windows bazi guvenlik ekranlarinda "Unknown publisher" gosterebilir.
+Not: Windows'ta "Verified publisher" olarak gorunmek icin YildizLab adina bir kod imzalama sertifikasi gerekir. Bu paket installer metadata'sina yayimci bilgisini yazar, ancak sertifika olmadan Windows bazi guvenlik ekranlarinda "Unknown publisher" gosterebilir.
 
 ## Render Free Hiz Ayari
 

@@ -8,10 +8,14 @@ const defaultHost = process.env.HOST || "0.0.0.0";
 const defaultPort = Number(process.env.PORT) || 4173;
 const root = __dirname;
 const maxRemoteBytes = 15 * 1024 * 1024;
+const maxRequestUrlLength = 2048;
 const remoteTimeoutMs = 20000;
+const apiCacheTtlMs = 10 * 60 * 1000;
+const maxApiCacheEntries = 500;
 const rebaseUrl = "http://rebase.neb.com/rebase/emboss_e.txt";
 const rebaseType2Url = "http://rebase.neb.com/rebase/type2.txt";
 const rebaseSuppliersUrl = "http://rebase.neb.com/rebase/emboss_s.txt";
+const ensemblBaseUrl = "https://rest.ensembl.org";
 const ncbiRefsnpBaseUrl = "https://api.ncbi.nlm.nih.gov/variation/v0/refsnp/";
 const ncbiSnpPageBaseUrl = "https://www.ncbi.nlm.nih.gov/snp/rs";
 const pubmedSearchBaseUrl = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi";
@@ -21,8 +25,10 @@ const bundledEnzymeCachePath = path.join(root, "assets", "rebase-enzymes.json");
 const runtimeCacheDir = process.env.TRAKCUT_CACHE_DIR || path.join(root, ".cache");
 const runtimeEnzymeCachePath = path.join(runtimeCacheDir, "rebase-enzymes.json");
 let enzymeCache = null;
+let enzymeRefreshPromise = null;
 const ncbiCache = new Map();
 const pubmedCache = new Map();
+const ensemblCache = new Map();
 
 const mimeTypes = {
   ".html": "text/html; charset=utf-8",
@@ -40,6 +46,7 @@ const securityHeaders = {
   "Referrer-Policy": "no-referrer",
   "X-Frame-Options": "DENY",
   "Cross-Origin-Resource-Policy": "same-origin",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
 };
 
 const contentSecurityPolicy = [
@@ -51,10 +58,19 @@ const contentSecurityPolicy = [
   "script-src 'self'",
   "style-src 'self'",
   "img-src 'self' data:",
-  "connect-src 'self' https://rest.ensembl.org",
+  "connect-src 'self'",
 ].join("; ");
 
 const server = http.createServer((request, response) => {
+  if (String(request.url || "").length > maxRequestUrlLength) {
+    response.writeHead(414, {
+      ...securityHeaders,
+      "Content-Type": "text/plain; charset=utf-8",
+    });
+    response.end("URI too long");
+    return;
+  }
+
   if (request.method !== "GET" && request.method !== "HEAD") {
     response.writeHead(405, {
       ...securityHeaders,
@@ -95,9 +111,17 @@ const server = http.createServer((request, response) => {
     return;
   }
 
+  if (request.url.startsWith("/api/ensembl/")) {
+    serveEnsemblProxy(request, response);
+    return;
+  }
+
   let requestPath;
   try {
     requestPath = request.url === "/" ? "/index.html" : decodeURIComponent(request.url.split("?")[0]);
+    if (requestPath === "/") {
+      requestPath = "/index.html";
+    }
   } catch {
     response.writeHead(400, {
       ...securityHeaders,
@@ -113,6 +137,15 @@ const server = http.createServer((request, response) => {
       "Content-Type": "text/plain; charset=utf-8",
     });
     response.end("Bad request");
+    return;
+  }
+
+  if (!isPublicStaticPath(requestPath)) {
+    response.writeHead(404, {
+      ...securityHeaders,
+      "Content-Type": "text/plain; charset=utf-8",
+    });
+    response.end("Not found");
     return;
   }
 
@@ -147,6 +180,14 @@ const server = http.createServer((request, response) => {
     }, data);
   });
 });
+
+function isPublicStaticPath(requestPath) {
+  return requestPath === "/index.html" ||
+    requestPath === "/app.js" ||
+    requestPath === "/styles.css" ||
+    requestPath === "/favicon.ico" ||
+    requestPath.startsWith("/assets/");
+}
 
 function cacheControlForPath(requestPath, contentType) {
   if (requestPath === "/index.html" || contentType.startsWith("text/html")) {
@@ -198,17 +239,66 @@ function sendBody(request, response, status, headers, body) {
   response.end(compressed);
 }
 
+function getCached(cache, key) {
+  const entry = cache.get(key);
+  if (!entry) {
+    return undefined;
+  }
+  if (entry.expiresAt <= Date.now()) {
+    cache.delete(key);
+    return undefined;
+  }
+  cache.delete(key);
+  cache.set(key, entry);
+  return entry.value;
+}
+
+function setCached(cache, key, value, ttlMs = apiCacheTtlMs) {
+  cache.set(key, {
+    value,
+    expiresAt: Date.now() + ttlMs,
+  });
+  while (cache.size > maxApiCacheEntries) {
+    cache.delete(cache.keys().next().value);
+  }
+}
+
+function deleteCached(cache, key) {
+  cache.delete(key);
+}
+
 async function serveRebaseEnzymes(request, response) {
   try {
     if (!enzymeCache) {
-      enzymeCache = loadCachedEnzymes() || (await fetchAndCacheEnzymes());
+      enzymeCache = loadCachedEnzymes();
+      if (!enzymeCache?.length) {
+        enzymeCache = await fetchAndCacheEnzymes();
+      } else {
+        refreshEnzymesInBackground();
+      }
     }
 
-    sendJson(request, response, 200, { source: "REBASE emboss_e.txt", count: enzymeCache.length, enzymes: enzymeCache }, "public, max-age=300");
+    sendJson(request, response, 200, { source: "REBASE cached emboss_e.txt", count: enzymeCache.length, enzymes: enzymeCache }, "public, max-age=300");
   } catch (error) {
     response.writeHead(502, { ...securityHeaders, "Content-Type": "application/json; charset=utf-8" });
     response.end(JSON.stringify({ error: error.message }));
   }
+}
+
+function refreshEnzymesInBackground() {
+  if (enzymeRefreshPromise) {
+    return;
+  }
+  enzymeRefreshPromise = fetchAndCacheEnzymes()
+    .then((freshEnzymes) => {
+      if (Array.isArray(freshEnzymes) && freshEnzymes.length) {
+        enzymeCache = freshEnzymes;
+      }
+    })
+    .catch(() => undefined)
+    .finally(() => {
+      enzymeRefreshPromise = null;
+    });
 }
 
 async function serveRebaseRefresh(response) {
@@ -245,6 +335,20 @@ async function serveAppUpdateCheck(response) {
         configured: false,
         currentVersion,
         updateAvailable: false,
+      }));
+      return;
+    }
+    if (!isHttpsUrl(manifestUrl)) {
+      response.writeHead(400, {
+        ...securityHeaders,
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store",
+      });
+      response.end(JSON.stringify({
+        configured: true,
+        currentVersion,
+        updateAvailable: false,
+        error: "Update manifest URL must use https",
       }));
       return;
     }
@@ -289,6 +393,14 @@ function readUpdateManifestUrl() {
     packageJson.trakcut?.updateManifestUrl ||
     packageJson.build?.extraMetadata?.trakcut?.updateManifestUrl ||
     "";
+}
+
+function isHttpsUrl(value) {
+  try {
+    return new URL(value).protocol === "https:";
+  } catch {
+    return false;
+  }
 }
 
 function compareVersions(a, b) {
@@ -356,17 +468,16 @@ async function serveNcbiRefsnp(request, response) {
       return;
     }
 
-    if (!ncbiCache.has(rsNumber)) {
-      ncbiCache.set(
-        rsNumber,
-        fetchNcbiAlleleModel(rsNumber)
-          .catch((error) => {
-            ncbiCache.delete(rsNumber);
-            throw error;
-          }),
-      );
+    let alleleRequest = getCached(ncbiCache, rsNumber);
+    if (!alleleRequest) {
+      alleleRequest = fetchNcbiAlleleModel(rsNumber)
+        .catch((error) => {
+          deleteCached(ncbiCache, rsNumber);
+          throw error;
+        });
+      setCached(ncbiCache, rsNumber, alleleRequest);
     }
-    const alleleModel = await ncbiCache.get(rsNumber);
+    const alleleModel = await alleleRequest;
     response.writeHead(200, {
       ...securityHeaders,
       "Content-Type": "application/json; charset=utf-8",
@@ -410,18 +521,19 @@ async function servePubmedRs(request, response) {
     }
 
     const rsId = `rs${rsNumber}`;
-    if (pubmedCache.has(rsNumber)) {
-      const cached = await pubmedCache.get(rsNumber);
+    const cached = getCached(pubmedCache, rsNumber);
+    if (cached) {
+      const cachedModel = await cached;
       response.writeHead(200, { ...securityHeaders, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
-      response.end(JSON.stringify(cached));
+      response.end(JSON.stringify(cachedModel));
       return;
     }
 
     const pubmedRequest = fetchPubmedModel(rsId).catch((error) => {
-      pubmedCache.delete(rsNumber);
+      deleteCached(pubmedCache, rsNumber);
       throw error;
     });
-    pubmedCache.set(rsNumber, pubmedRequest);
+    setCached(pubmedCache, rsNumber, pubmedRequest);
     const model = await pubmedRequest;
 
     response.writeHead(200, {
@@ -430,6 +542,47 @@ async function servePubmedRs(request, response) {
       "Cache-Control": "no-store",
     });
     response.end(JSON.stringify(model));
+  } catch (error) {
+    response.writeHead(502, { ...securityHeaders, "Content-Type": "application/json; charset=utf-8" });
+    response.end(JSON.stringify({ error: error.message }));
+  }
+}
+
+async function serveEnsemblProxy(request, response) {
+  try {
+    const parsed = new URL(request.url, "http://localhost");
+    const remotePath = parsed.pathname.replace(/^\/api\/ensembl/, "") || "/";
+    if (!remotePath.startsWith("/") || /https?:/i.test(remotePath)) {
+      response.writeHead(400, { ...securityHeaders, "Content-Type": "application/json; charset=utf-8" });
+      response.end(JSON.stringify({ error: "Invalid Ensembl path" }));
+      return;
+    }
+    const allowedPath = [
+      "/variation/human/",
+      "/sequence/region/human/",
+      "/overlap/region/human/",
+      "/lookup/id/",
+    ].some((prefix) => remotePath.startsWith(prefix));
+    if (!allowedPath || !/^[A-Za-z0-9_./:;,+%-]+$/.test(remotePath) || !/^[?A-Za-z0-9_=&,+%-]*$/.test(parsed.search)) {
+      response.writeHead(403, { ...securityHeaders, "Content-Type": "application/json; charset=utf-8" });
+      response.end(JSON.stringify({ error: "Unsupported Ensembl proxy path" }));
+      return;
+    }
+
+    const remoteUrl = `${ensemblBaseUrl}${remotePath}${parsed.search}`;
+    let ensemblRequest = getCached(ensemblCache, remoteUrl);
+    if (!ensemblRequest) {
+      ensemblRequest = fetchText(remoteUrl)
+        .then((text) => JSON.parse(text))
+        .catch((error) => {
+          deleteCached(ensemblCache, remoteUrl);
+          throw error;
+        });
+      setCached(ensemblCache, remoteUrl, ensemblRequest);
+    }
+
+    const payload = await ensemblRequest;
+    sendJson(request, response, 200, payload, "public, max-age=3600");
   } catch (error) {
     response.writeHead(502, { ...securityHeaders, "Content-Type": "application/json; charset=utf-8" });
     response.end(JSON.stringify({ error: error.message }));
@@ -989,7 +1142,12 @@ function fetchText(url) {
     };
 
     const remoteRequest = client
-      .get(url, (remoteResponse) => {
+      .get(url, {
+        headers: {
+          Accept: url.startsWith(ensemblBaseUrl) ? "application/json" : "*/*",
+          "User-Agent": "TrakCut/0.2.4 (myildiz@live.com)",
+        },
+      }, (remoteResponse) => {
         if (remoteResponse.statusCode < 200 || remoteResponse.statusCode >= 300) {
           fail(new Error(`Uzak servis yanıtı başarısız: ${remoteResponse.statusCode}`), remoteResponse);
           return;

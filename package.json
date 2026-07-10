@@ -4,7 +4,7 @@
   "description": "TrakCut SNP-RFLP design platform.",
   "private": true,
   "author": {
-    "name": "Yıldız Inc.",
+    "name": "YıldızLab",
     "email": "myildiz@live.com"
   },
   "maintainers": [
@@ -58,19 +58,19 @@
       "shortcutName": "TrakCut",
       "displayLanguageSelector": true,
       "installerLanguages": [
-        "tr_TR",
-        "en_US"
+        "en_US",
+        "tr_TR"
       ]
     },
     "extraMetadata": {
       "author": {
-        "name": "Yıldız Inc.",
+        "name": "YıldızLab",
         "email": "myildiz@live.com"
       },
       "maintainer": "Mustafa Yildiz",
       "trakcut": {
         "owner": "Mustafa Yildiz",
-        "publisher": "Yıldız Inc.",
+        "publisher": "YıldızLab",
         "contact": "myildiz@live.com",
         "updateManifestUrl": ""
       }
