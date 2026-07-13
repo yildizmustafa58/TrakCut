@@ -2336,7 +2336,6 @@ function findEngineeredCuts(snp, enzymeList, maxChanges) {
   const results = [];
   const commercialEnzymes = enzymeList.filter((enzyme) => enzyme.commercial);
   const sequencesByAllele = alleleSequenceMap(snp);
-  const originalMotifPositionFor = motifPositionCache(sequencesByAllele);
 
   snp.alleles.forEach((allele) => {
     const sequence = sequencesByAllele.get(allele);
@@ -2359,33 +2358,20 @@ function findEngineeredCuts(snp, enzymeList, maxChanges) {
         const target = changesToEitherStrandMotif(segment, enzyme);
         const changes = target.changes;
         if (changes.length > 0 && changes.length <= maxChanges) {
-          const otherAllele = snp.alleles.find((candidate) => candidate !== allele);
-          const discriminatesAllele = snp.alleles
-            .filter((candidate) => candidate !== allele)
-            .some((candidate) => {
-              const otherSegment = sequencesByAllele.get(candidate).slice(start, start + enzyme.motif.length);
-              const otherChanges = changesToMotif(otherSegment, target.motif);
-              return otherChanges.length !== changes.length || otherChanges.some((change, index) => change.to !== changes[index]?.to);
-            });
-          if (!otherAllele || !discriminatesAllele) {
+          const engineeredProfiles = engineeredProfilesForDesign(snp, sequencesByAllele, allele, start, changes, enzyme);
+          const targetProfile = engineeredProfiles.get(allele);
+          if (!targetProfile || targetProfile.cutPositions.length !== 1 || targetProfile.cutPositions[0] !== start) {
             continue;
           }
-          const engineeredSequence = applyWindowChanges(sequence, start, changes);
-          const engineeredCuts = findMotifPositions(engineeredSequence, enzyme.motif);
-          if (engineeredCuts.length !== 1 || engineeredCuts[0] !== start) {
-            continue;
-          }
-          const hasExtraCuts = snp.alleles.some((candidateAllele) => {
-            const positions = candidateAllele === allele
-              ? engineeredCuts
-              : originalMotifPositionFor(candidateAllele, enzyme);
-            return positions.some((position) => candidateAllele !== allele || position !== start);
-          });
-          if (hasExtraCuts) {
+          const hasNonTargetCuts = [...engineeredProfiles.entries()].some(([candidateAllele, profile]) =>
+            candidateAllele !== allele && profile.cutPositions.length > 0,
+          );
+          const hasTargetExtraCuts = targetProfile.cutPositions.some((position) => position !== start);
+          if (hasNonTargetCuts || hasTargetExtraCuts) {
             continue;
           }
           const targetBands = fragmentsFromCuts(
-            cutCoordinatesForPositions(enzyme, engineeredCuts, sequence.length, engineeredSequence),
+            cutCoordinatesForPositions(enzyme, targetProfile.cutPositions, sequence.length, targetProfile.sequence),
             sequence.length,
           );
           const uncutBands = [sequence.length];
@@ -2407,7 +2393,7 @@ function findEngineeredCuts(snp, enzymeList, maxChanges) {
               locus: start + 1,
               motif: buildMutatedMotif(segment, changes),
               targetMotif: target.motif,
-              cutProfile: `${engineeredCuts.length} hedef kesim`,
+              cutProfile: `${targetProfile.cutPositions.length} hedef kesim`,
               score: scorePrimerCandidate(changes, start, focusStart),
             });
           }
@@ -2422,7 +2408,58 @@ function findEngineeredCuts(snp, enzymeList, maxChanges) {
       (a.indelPriority || 0) - (b.indelPriority || 0) ||
       (b.priority || 0) - (a.priority || 0) ||
       b.score - a.score,
-    );
+  );
+}
+
+function engineeredProfilesForDesign(snp, sequencesByAllele, sourceAllele, sourceStart, sourceChanges, enzyme) {
+  const profiles = new Map();
+  snp.alleles.forEach((allele) => {
+    const sequence = sequencesByAllele.get(allele);
+    const absoluteChanges = mapDesignChangesToAllele(snp, sourceAllele, allele, sourceStart, sourceChanges, sequence);
+    const engineeredSequence = applyAbsoluteChanges(sequence, absoluteChanges);
+    profiles.set(allele, {
+      sequence: engineeredSequence,
+      changes: absoluteChanges,
+      cutPositions: findMotifPositions(engineeredSequence, enzyme.motif),
+    });
+  });
+  return profiles;
+}
+
+function mapDesignChangesToAllele(snp, sourceAllele, targetAllele, sourceStart, sourceChanges, targetSequence) {
+  return sourceChanges
+    .map((change) => {
+      const sourcePosition = sourceStart + change.index;
+      const targetPosition = mapAllelePosition(snp, sourceAllele, targetAllele, sourcePosition);
+      if (targetPosition === null || targetPosition < 0 || targetPosition >= targetSequence.length) {
+        return null;
+      }
+      return {
+        index: targetPosition,
+        from: targetSequence[targetPosition],
+        to: change.to,
+      };
+    })
+    .filter(Boolean);
+}
+
+function mapAllelePosition(snp, sourceAllele, targetAllele, sourcePosition) {
+  if (sourceAllele === targetAllele) {
+    return sourcePosition;
+  }
+
+  const sourceVariant = variantRangeForAllele(snp, sourceAllele);
+  const targetVariant = variantRangeForAllele(snp, targetAllele);
+  if (sourcePosition < sourceVariant.start) {
+    return sourcePosition;
+  }
+  if (sourcePosition >= sourceVariant.end) {
+    return targetVariant.end + (sourcePosition - sourceVariant.end);
+  }
+
+  const offsetInsideAllele = sourcePosition - sourceVariant.start;
+  const targetAlleleLength = targetVariant.end - targetVariant.start;
+  return offsetInsideAllele < targetAlleleLength ? targetVariant.start + offsetInsideAllele : null;
 }
 
 function changesToEitherStrandMotif(segment, enzyme) {
@@ -2656,6 +2693,14 @@ function applyWindowChanges(sequence, start, changes) {
   const chars = [...sequence];
   changes.forEach((change) => {
     chars[start + change.index] = change.to;
+  });
+  return chars.join("");
+}
+
+function applyAbsoluteChanges(sequence, changes) {
+  const chars = [...sequence];
+  changes.forEach((change) => {
+    chars[change.index] = change.to;
   });
   return chars.join("");
 }

@@ -2,5 +2,5 @@
   "version": "0.2.4",
   "downloadUrl": "https://github.com/YOUR-GITHUB-USER/YOUR-REPO/releases/download/v0.2.4/TrakCut-Setup-0.2.4.exe",
   "releaseUrl": "https://github.com/YOUR-GITHUB-USER/YOUR-REPO/releases/tag/v0.2.4",
-  "notes": "Indel-aware natural digest filtering, strand-aware restriction motif simulation, mismatch cut-site sequence maps, highlighted mismatch bases, and optional virtual gel preview from mismatch rows."
+  "notes": "Indel-aware natural and mismatch filtering, homologous mismatch projection across deletion/insertion alleles, MboI-style non-discriminatory candidate removal, mismatch sequence maps, and optional virtual gel preview."
 }
