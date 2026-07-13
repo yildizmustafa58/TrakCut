@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/trackcut.png" width="420" alt="TrakCut logo">
+  <img src="./trackcut-logo.png" width="420" alt="TrakCut logo">
 </p>
 
 <h1 align="center">TrakCut</h1>

@@ -2163,7 +2163,19 @@ function findNaturalRflp(snp, enzymeList) {
       return;
     }
 
+    const variantCutAlleles = snp.alleles.filter((allele) => {
+      const profile = profilesByAllele.get(allele);
+      return profile.motifPositions.some((position) => motifOverlapsVariant(enzyme, position, snp, allele));
+    });
+    if (!variantCutAlleles.length || variantCutAlleles.length === snp.alleles.length) {
+      return;
+    }
+    const variantCutAlleleSet = new Set(variantCutAlleles);
+
     snp.alleles.forEach((allele) => {
+      if (!variantCutAlleleSet.has(allele)) {
+        return;
+      }
       const profile = profilesByAllele.get(allele);
       const variantCuts = profile.motifPositions.filter((position) => motifOverlapsVariant(enzyme, position, snp, allele));
       if (!variantCuts.length) {
@@ -2202,6 +2214,9 @@ function motifOverlapsVariant(enzyme, motifPosition, snp, allele) {
   const motifEnd = motifPosition + enzyme.motif.length;
   if (variant.start === variant.end) {
     return motifStart <= variant.start && motifEnd >= variant.start;
+  }
+  if (!isSingleBaseAlleleSet(snp.alleles, snp.alleleSequenceByLabel)) {
+    return motifStart <= variant.end && motifEnd >= variant.start;
   }
   return motifStart < variant.end && motifEnd > variant.start;
 }
