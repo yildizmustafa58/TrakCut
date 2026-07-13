@@ -153,7 +153,7 @@ const translations = {
     allRebase: "Tüm REBASE/EMBOSS",
     fastPanel: "Hızlı panel",
     helpHtml:
-      "Örnek: rs1801133 veya ACCCCGGGGTCCCTTCGAGCCCAGC[C/G]TCGGGGCGAGCCAAGGGGTGTCCTT<br />İndel örneği: GTCATCCAGATTATCGAGTGAGATACATAT[TTA/TTATCTTA]AGAATTATCTTTAAAAATTTCAAAAATTTT. Delesyon için [TTA/DEL] veya [TTA/-], insersiyon için eklenmiş allel dizisini doğrudan [TTA/TTATCTTA] ya da INS: ile [TTA/INS:TTATCTTA] yazabilirsiniz.<br />IUPAC: R=A/G, Y=C/T, W=A/T, S=C/G, M=A/C, K=G/T, N=A/C/G/T.<br />41 bp'den büyük pencere istiyorsanız, dizi penceresi altında 41-500 bp arasında bir sayı yazın.",
+      "Örnek: rs1801133 veya ACCCCGGGGTCCCTTCGAGCCCAGC[C/G]TCGGGGCGAGCCAAGGGGTGTCCTT<br />İndel örneği: AACTTTGGACCTCAGCCACAACC[AACT/DEL]GACCACTGTCCCTGAGAGATTATCCAACTGTTCCAGAAGCCTCAAGAATCTGATTC. Delesyon için [AACT/DEL] veya [AACT/-], insersiyon için eklenmiş allel dizisini doğrudan [TTA/TTATCTTA] ya da INS: ile [TTA/INS:TTATCTTA] yazabilirsiniz.<br />IUPAC: R=A/G, Y=C/T, W=A/T, S=C/G, M=A/C, K=G/T, N=A/C/G/T.<br />41 bp'den büyük pencere istiyorsanız, dizi penceresi altında 41-500 bp arasında bir sayı yazın.",
     snpSummary: "SNP Özeti",
     gene: "Gen",
     region: "Bölge",
@@ -174,6 +174,12 @@ const translations = {
     mismatchEyebrow: "Uyumsuz Primer Tasarımı",
     oneBaseTitle: "Ticari 1 baz değişimli öneriler",
     twoBaseTitle: "Ticari 2 baz değişimli öneriler",
+    naturalGroup: "Doğal",
+    noChangeNatural: "Yok (doğal RFLP)",
+    motifStart: "Motif başlangıcı {position}",
+    baseUnit: "baz",
+    primerNear3: "Primer 3' yakını",
+    primerInternal: "Primer içi",
     gelEyebrow: "Elektroforez",
     gelTitle: "Beklenen PCR-RFLP jel paterni",
     virtualGel: "Sanal jel",
@@ -324,7 +330,7 @@ const translations = {
     allRebase: "All REBASE/EMBOSS",
     fastPanel: "Fast panel",
     helpHtml:
-      "Example: rs1801133 or ACCCCGGGGTCCCTTCGAGCCCAGC[C/G]TCGGGGCGAGCCAAGGGGTGTCCTT<br />Indel example: GTCATCCAGATTATCGAGTGAGATACATAT[TTA/TTATCTTA]AGAATTATCTTTAAAAATTTCAAAAATTTT. For deletion, use [TTA/DEL] or [TTA/-]; for insertion, enter the inserted allele sequence directly as [TTA/TTATCTTA] or with INS: as [TTA/INS:TTATCTTA].<br />IUPAC: R=A/G, Y=C/T, W=A/T, S=C/G, M=A/C, K=G/T, N=A/C/G/T.<br />If you need a window larger than 41 bp, enter a value between 41-500 bp below the sequence window.",
+      "Example: rs1801133 or ACCCCGGGGTCCCTTCGAGCCCAGC[C/G]TCGGGGCGAGCCAAGGGGTGTCCTT<br />Indel example: AACTTTGGACCTCAGCCACAACC[AACT/DEL]GACCACTGTCCCTGAGAGATTATCCAACTGTTCCAGAAGCCTCAAGAATCTGATTC. For deletion, use [AACT/DEL] or [AACT/-]; for insertion, enter the inserted allele sequence directly as [TTA/TTATCTTA] or with INS: as [TTA/INS:TTATCTTA].<br />IUPAC: R=A/G, Y=C/T, W=A/T, S=C/G, M=A/C, K=G/T, N=A/C/G/T.<br />If you need a window larger than 41 bp, enter a value between 41-500 bp below the sequence window.",
     snpSummary: "SNP Summary",
     gene: "Gene",
     region: "Region",
@@ -345,6 +351,12 @@ const translations = {
     mismatchEyebrow: "Mismatch Primer Design",
     oneBaseTitle: "Commercial 1-base mismatch candidates",
     twoBaseTitle: "Commercial 2-base mismatch candidates",
+    naturalGroup: "Natural",
+    noChangeNatural: "None (natural RFLP)",
+    motifStart: "Motif start {position}",
+    baseUnit: "base",
+    primerNear3: "Near primer 3' end",
+    primerInternal: "Inside primer",
     gelEyebrow: "Electrophoresis",
     gelTitle: "Expected PCR-RFLP gel pattern",
     virtualGel: "Virtual gel",
@@ -2137,9 +2149,7 @@ function findNaturalRflp(snp, enzymeList) {
       snp.alleles.map((allele) => {
         const sequence = sequencesByAllele.get(allele);
         const motifPositions = motifPositionFor(allele, enzyme);
-        const cutCoordinates = motifPositions.map((position) =>
-          Math.max(0, Math.min(sequence.length, position + enzyme.cut + 1)),
-        );
+        const cutCoordinates = cutCoordinatesForPositions(enzyme, motifPositions, sequence.length, sequence);
         return [allele, {
           sequence,
           motifPositions,
@@ -2246,13 +2256,11 @@ function isLowSpecificityNBlockMotif(enzyme, motifPosition, snp, allele, segment
 }
 
 function resultForCut(enzyme, allele, motifPosition, sequenceLength, type, sequence, nonSnpCuts = []) {
-  const cutPosition = motifPosition + enzyme.cut + 1;
   const motifPositions = sequence ? findMotifPositions(sequence, enzyme.motif) : [motifPosition];
-  const cutCoordinates = motifPositions.map((position) =>
-    Math.max(0, Math.min(sequenceLength, position + enzyme.cut + 1)),
-  );
+  const cutPosition = cutCoordinateForMatch(enzyme, motifPosition, sequenceLength, sequence);
+  const cutCoordinates = cutCoordinatesForPositions(enzyme, motifPositions, sequenceLength, sequence);
   const matchedSegment = sequence ? sequence.slice(motifPosition, motifPosition + enzyme.motif.length) : "";
-  const matchedMotif = motifMatches(matchedSegment, enzyme.motif) ? enzyme.motif : reverseComplementMotif(enzyme.motif);
+  const matchedMotif = matchedMotifForPosition(sequence, motifPosition, enzyme).motif;
   return {
     enzyme: enzyme.name,
     motif: enzyme.motif,
@@ -2296,7 +2304,7 @@ function paletteIndex(value) {
 }
 
 function findEngineeredCuts(snp, enzymeList, maxChanges) {
-  if (maxChanges === 0 || !isSingleBaseAlleleSet(snp.alleles, snp.alleleSequenceByLabel)) {
+  if (maxChanges === 0) {
     return [];
   }
 
@@ -2304,12 +2312,14 @@ function findEngineeredCuts(snp, enzymeList, maxChanges) {
   const commercialEnzymes = enzymeList.filter((enzyme) => enzyme.commercial);
   const sequencesByAllele = alleleSequenceMap(snp);
   const originalMotifPositionFor = motifPositionCache(sequencesByAllele);
-  const snpIndex = snp.flankLeft.length;
-  const windowStart = Math.max(0, snpIndex - 14);
-  const windowEnd = snpIndex + 15;
 
   snp.alleles.forEach((allele) => {
     const sequence = sequencesByAllele.get(allele);
+    const variant = variantRangeForAllele(snp, allele);
+    const focusStart = variant.start;
+    const focusEnd = Math.max(variant.end, variant.start + 1);
+    const windowStart = Math.max(0, focusStart - 14);
+    const windowEnd = Math.min(sequence.length, focusEnd + 15);
     commercialEnzymes.forEach((enzyme) => {
       const motifLength = enzyme.motif.length;
       const maxStart = windowEnd - motifLength;
@@ -2317,18 +2327,19 @@ function findEngineeredCuts(snp, enzymeList, maxChanges) {
         return;
       }
       for (let start = windowStart; start <= maxStart; start += 1) {
-        if (!overlapsSnp(start, motifLength, snpIndex)) {
+        if (!motifOverlapsVariant(enzyme, start, snp, allele)) {
           continue;
         }
         const segment = sequence.slice(start, start + enzyme.motif.length);
-        const changes = changesToMotif(segment, enzyme.motif);
+        const target = changesToEitherStrandMotif(segment, enzyme);
+        const changes = target.changes;
         if (changes.length > 0 && changes.length <= maxChanges) {
           const otherAllele = snp.alleles.find((candidate) => candidate !== allele);
           const discriminatesAllele = snp.alleles
             .filter((candidate) => candidate !== allele)
             .some((candidate) => {
               const otherSegment = sequencesByAllele.get(candidate).slice(start, start + enzyme.motif.length);
-              const otherChanges = changesToMotif(otherSegment, enzyme.motif);
+              const otherChanges = changesToMotif(otherSegment, target.motif);
               return otherChanges.length !== changes.length || otherChanges.some((change, index) => change.to !== changes[index]?.to);
             });
           if (!otherAllele || !discriminatesAllele) {
@@ -2349,7 +2360,7 @@ function findEngineeredCuts(snp, enzymeList, maxChanges) {
             continue;
           }
           const targetBands = fragmentsFromCuts(
-            engineeredCuts.map((position) => Math.max(0, Math.min(sequence.length, position + enzyme.cut + 1))),
+            cutCoordinatesForPositions(enzyme, engineeredCuts, sequence.length, engineeredSequence),
             sequence.length,
           );
           const uncutBands = [sequence.length];
@@ -2367,10 +2378,12 @@ function findEngineeredCuts(snp, enzymeList, maxChanges) {
               commercial: Boolean(enzyme.commercial),
               allele,
               changes,
+              indelPriority: indelAlleleDesignPriority(snp, allele),
               locus: start + 1,
               motif: buildMutatedMotif(segment, changes),
+              targetMotif: target.motif,
               cutProfile: `${engineeredCuts.length} hedef kesim`,
-              score: scorePrimerCandidate(changes, start, snpIndex),
+              score: scorePrimerCandidate(changes, start, focusStart),
             });
           }
         }
@@ -2379,7 +2392,45 @@ function findEngineeredCuts(snp, enzymeList, maxChanges) {
   });
 
   return dedupeEngineered(results)
-    .sort((a, b) => a.changes.length - b.changes.length || (b.priority || 0) - (a.priority || 0) || b.score - a.score);
+    .sort((a, b) =>
+      a.changes.length - b.changes.length ||
+      (a.indelPriority || 0) - (b.indelPriority || 0) ||
+      (b.priority || 0) - (a.priority || 0) ||
+      b.score - a.score,
+    );
+}
+
+function changesToEitherStrandMotif(segment, enzyme) {
+  const direct = {
+    motif: enzyme.motif,
+    changes: changesToMotif(segment, enzyme.motif),
+  };
+  const reverseMotif = reverseComplementMotif(enzyme.motif);
+  if (reverseMotif === enzyme.motif) {
+    return direct;
+  }
+  const reverse = {
+    motif: reverseMotif,
+    changes: changesToMotif(segment, reverseMotif),
+  };
+  if (reverse.changes.length < direct.changes.length) {
+    return reverse;
+  }
+  return direct;
+}
+
+function indelAlleleDesignPriority(snp, allele) {
+  if (snp?.variantType !== "indel") {
+    return 0;
+  }
+  const sequence = alleleSequenceValue(snp, allele);
+  if (!sequence.length) {
+    return 0;
+  }
+  if (allele === snp.referenceAllele) {
+    return 1;
+  }
+  return sequence.length > 1 ? 2 : 1;
 }
 
 function motifPositionCache(sequencesByAllele) {
@@ -2400,11 +2451,11 @@ function buildPrioritizedDesigns(natural, engineered, maxChanges) {
       id: `natural-${hit.enzyme}-${hit.allele}-${hit.position}`,
       type: "natural",
       enzyme: hit.enzyme,
-      groupLabel: "Doğal",
+      groupLabel: t("naturalGroup"),
       allele: hit.allele,
       changeCount: 0,
-      changeText: "Yok (doğal RFLP)",
-      locusText: `Motif başlangıcı ${hit.position}`,
+      changeText: t("noChangeNatural"),
+      locusText: t("motifStart", { position: hit.position }),
       scoreText: "Öncelik 1",
       supplierText: hit.supplierText,
       isomerClass: hit.isomerClass,
@@ -2422,7 +2473,7 @@ function buildPrioritizedDesigns(natural, engineered, maxChanges) {
       id: `engineered-${result.enzyme}-${result.allele}-${result.locus}-${result.motif}-${result.changeText || result.changes.map((change) => `${change.index}${change.to}`).join("_")}`,
       type: "engineered",
       enzyme: result.enzyme,
-      groupLabel: `${result.changes.length} baz`,
+      groupLabel: `${result.changes.length} ${t("baseUnit")}`,
       allele: result.allele,
       changeCount: result.changes.length,
       locus: result.locus,
@@ -2430,7 +2481,7 @@ function buildPrioritizedDesigns(natural, engineered, maxChanges) {
       changeText: result.changes
         .map((change) => `${change.from}${result.locus + change.index}${change.to}`)
         .join(", "),
-      locusText: result.changes.some((change) => change.index <= 2) ? "Primer 3' yakını" : "Primer içi",
+      locusText: result.changes.some((change) => change.index <= 2) ? t("primerNear3") : t("primerInternal"),
       scoreText: `${result.score}/100`,
       supplierText: result.supplierText,
       isomerClass: result.isomerClass,
@@ -2438,7 +2489,9 @@ function buildPrioritizedDesigns(natural, engineered, maxChanges) {
       isomerTitle: result.isomerTitle,
       commercial: result.commercial,
       priority: result.priority || 0,
+      indelPriority: result.indelPriority || 0,
       motif: result.motif,
+      enzymeMotif: result.targetMotif || result.motif,
     }));
 
   const naturalTop = naturalDesigns
@@ -2446,11 +2499,19 @@ function buildPrioritizedDesigns(natural, engineered, maxChanges) {
     .slice(0, 36);
   const oneBaseTop = engineeredDesigns
     .filter((design) => design.changeCount === 1)
-    .sort((a, b) => (b.priority || 0) - (a.priority || 0) || scoreValue(b) - scoreValue(a))
+    .sort((a, b) =>
+      (a.indelPriority || 0) - (b.indelPriority || 0) ||
+      (b.priority || 0) - (a.priority || 0) ||
+      scoreValue(b) - scoreValue(a),
+    )
     .slice(0, 60);
   const twoBaseTop = engineeredDesigns
     .filter((design) => design.changeCount === 2)
-    .sort((a, b) => (b.priority || 0) - (a.priority || 0) || scoreValue(b) - scoreValue(a))
+    .sort((a, b) =>
+      (a.indelPriority || 0) - (b.indelPriority || 0) ||
+      (b.priority || 0) - (a.priority || 0) ||
+      scoreValue(b) - scoreValue(a),
+    )
     .slice(0, maxChanges >= 2 ? 60 : 0);
 
   return [...naturalTop, ...oneBaseTop, ...twoBaseTop];
@@ -2466,6 +2527,32 @@ function findMotifPositions(sequence, motif) {
     }
   }
   return [...new Set(positions)];
+}
+
+function matchedMotifForPosition(sequence, motifPosition, enzyme) {
+  const segment = sequence ? sequence.slice(motifPosition, motifPosition + enzyme.motif.length) : "";
+  if (segment && motifMatches(segment, enzyme.motif)) {
+    return { motif: enzyme.motif, strand: "+" };
+  }
+
+  const reverseMotif = reverseComplementMotif(enzyme.motif);
+  if (segment && reverseMotif !== enzyme.motif && motifMatches(segment, reverseMotif)) {
+    return { motif: reverseMotif, strand: "-" };
+  }
+
+  return { motif: enzyme.motif, strand: "+" };
+}
+
+function cutCoordinateForMatch(enzyme, motifPosition, sequenceLength, sequence) {
+  const matched = matchedMotifForPosition(sequence, motifPosition, enzyme);
+  const directOffset = Number(enzyme.cut) + 1;
+  const reverseOffset = enzyme.motif.length - Number(enzyme.cut) - 1;
+  const offset = matched.strand === "-" ? reverseOffset : directOffset;
+  return Math.max(0, Math.min(sequenceLength, motifPosition + offset));
+}
+
+function cutCoordinatesForPositions(enzyme, motifPositions, sequenceLength, sequence) {
+  return motifPositions.map((position) => cutCoordinateForMatch(enzyme, position, sequenceLength, sequence));
 }
 
 function motifMatches(segment, motif) {
@@ -3002,7 +3089,7 @@ function renderDesignGroup(selector, results, emptyMessage) {
         <td><strong>${escapeHtml(result.enzyme)}</strong></td>
         <td>${isomerBadge(result)}</td>
         <td><span class="tag">${escapeHtml(result.allele)}</span></td>
-        <td>${escapeHtml(result.changeCount)} baz</td>
+        <td>${escapeHtml(result.changeCount)} ${escapeHtml(t("baseUnit"))}</td>
         <td>${escapeHtml(result.changeText)}</td>
         <td>${escapeHtml(result.locusText)}</td>
         <td>${escapeHtml(result.scoreText)}</td>
@@ -3112,13 +3199,18 @@ function bandsForSelectedDesign(snp, allele, design, sequenceLength) {
 
   const sequence = alleleSequence(snp, allele);
   const engineeredSequence = applyWindowChanges(sequence, design.locus - 1, design.changes);
-  const enzyme = enzymes.find((candidate) => candidate.name === design.enzyme && candidate.motif === design.motif);
+  const enzyme = enzymes.find(
+    (candidate) => candidate.name === design.enzyme && [design.enzymeMotif, design.motif].includes(candidate.motif),
+  ) || enzymes.find((candidate) => candidate.name === design.enzyme);
   if (!enzyme) {
     return [sequenceLength];
   }
 
-  const cutPositions = findMotifPositions(engineeredSequence, enzyme.motif).map((position) =>
-    Math.max(0, Math.min(sequenceLength, position + enzyme.cut + 1)),
+  const cutPositions = cutCoordinatesForPositions(
+    enzyme,
+    findMotifPositions(engineeredSequence, enzyme.motif),
+    sequenceLength,
+    engineeredSequence,
   );
   if (!cutPositions.length) {
     return [sequenceLength];

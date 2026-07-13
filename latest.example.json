@@ -2,5 +2,5 @@
   "version": "0.2.4",
   "downloadUrl": "https://github.com/YOUR-GITHUB-USER/YOUR-REPO/releases/download/v0.2.4/TrakCut-Setup-0.2.4.exe",
   "releaseUrl": "https://github.com/YOUR-GITHUB-USER/YOUR-REPO/releases/tag/v0.2.4",
-  "notes": "Insertion/deletion allele support, NCBI fallback mapping, allele-specific indel digest simulation, and rs1799734/AflII handling."
+  "notes": "Indel-first digest logic for AACT/DEL-style variants, strand-aware restriction motif simulation, engineered mismatch gel fixes, and refreshed English GitHub documentation."
 }

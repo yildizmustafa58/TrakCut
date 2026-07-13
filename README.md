@@ -1,77 +1,134 @@
-# TrakCut Web Surumu
+<p align="center">
+  <img src="assets/trackcut.png" width="420" alt="TrakCut logo">
+</p>
 
-Bu klasor TrakCut'i bir web sitesinde calistirmak icin gereken dosyalari icerir.
+<h1 align="center">TrakCut</h1>
 
-## Dosyalar
+<p align="center">
+  <strong>Silent Mutation Scanning & SNP-RFLP</strong><br>
+  Allele-specific restriction enzyme selection, indel-aware digest simulation, and mismatch cut-site design.
+</p>
 
-- `index.html`: Ana arayuz
-- `styles.css`: Tasarim dosyasi
-- `app.js`: Analiz ve arayuz mantigi
-- `server.js`: Web API ve statik dosya sunucusu
-- `assets/`: Logo, ikon ve REBASE enzim onbellegi
-- `package.json`: Node.js calistirma ayarlari
+<p align="center">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.2.4-0f766e">
+  <img alt="Node" src="https://img.shields.io/badge/node-%3E%3D20-2563eb">
+  <img alt="Electron" src="https://img.shields.io/badge/desktop-Electron-7c3aed">
+  <img alt="Publisher" src="https://img.shields.io/badge/publisher-Y%C4%B1ld%C4%B1zLab-f97316">
+</p>
 
-## Yerelde Calistirma
+## What TrakCut Does
+
+TrakCut is a PCR-RFLP design platform for SNP and indel analysis. It accepts an rsID or a custom allele notation such as:
+
+```text
+ACCCCGGGGTCCCTTCGAGCCCAGC[C/G]TCGGGGCGAGCCAAGGGGTGTCCTT
+AACTTTGGACCTCAGCCACAACC[AACT/DEL]GACCACTGTCCCTGAGAGATTATCCAACTGTTCCAGAAGCCTCAAGAATCTGATTC
+```
+
+The application prioritizes:
+
+1. Natural allele-discriminating restriction sites.
+2. Indel-aware natural digestion, including inserted and deleted alleles.
+3. Commercial 1-base mismatch designs.
+4. Commercial 2-base mismatch designs when the user enables deeper scanning.
+5. Virtual gel fragment profiles for the selected enzyme/allele design.
+
+Restriction motifs are checked on both DNA strands, which is important because not every restriction enzyme recognition pattern is palindromic.
+
+## Highlights
+
+- rsID lookup with NCBI/Ensembl-backed context.
+- Reference and alternate allele handling, including rare multi-allelic cases.
+- SNP, insertion, deletion, and mixed indel notation support.
+- Commercial enzyme prioritization and isoschizomer grouping.
+- Extra cut warning inside the analyzed local sequence.
+- Turkish and English interface support.
+- Desktop build with YıldızLab publisher metadata and TrakCut desktop icon.
+- Render-ready Node.js web deployment.
+
+## Local Web Run
 
 ```bash
+npm install
 npm start
 ```
 
-Sonra tarayicida su adresi acin:
+Open:
 
 ```text
 http://127.0.0.1:4173/index.html
 ```
 
-## Web Sunucusuna Yayinlama
-
-Node.js destekleyen bir sunucuya `web-export` klasorunun icindeki dosyalari yukleyin.
-Sunucuda calistirma komutu:
+## Desktop Build
 
 ```bash
-npm start
+npm install
+npm run dist
 ```
 
-Hosting ortami `PORT` degiskeni verirse uygulama onu otomatik kullanir. Vermezse varsayilan port `4173` olur.
-
-## GitHub + Render Icin Onemli Not
-
-GitHub'a `.zip` dosyasini tek dosya olarak yuklemeyin. Zip'i once cikarin; icindeki `index.html`, `app.js`, `styles.css`, `server.js`, `package.json`, `render.yaml` ve `assets/` klasorunu GitHub repository kok dizinine yukleyin.
-
-Render eski gorunumu gostermeye devam ederse Render panelinden `Manual Deploy > Clear build cache & deploy` secenegini kullanin. Bu surumde `app.js`, `styles.css` ve logo linklerine surum etiketi eklendi; bu nedenle yeni deploy sonrasi tarayici eski dosyalari kullanmamali.
-
-## GitHub Uzerinden Masaustu Guncellemesi
-
-TrakCut masaustu uygulamasindaki `About > Check for updates` dugmesi bir GitHub manifest dosyasini okuyacak sekilde hazirlandi.
-
-1. GitHub'da `v0.2.4` gibi bir Release olusturun.
-2. `release/TrakCut-Setup-0.2.4.exe` dosyasini bu Release'e yukleyin.
-3. `latest.example.json` dosyasini `latest.json` olarak kopyalayin ve `downloadUrl` ile `releaseUrl` alanlarini kendi GitHub adreslerinizle degistirin.
-4. `latest.json` dosyasini repo kok dizinine yukleyin.
-5. `package.json` icindeki `build.extraMetadata.trakcut.updateManifestUrl` alanina `latest.json` dosyasinin Raw GitHub adresini yazin ve exe'yi bir kez yeniden olusturun.
-
-Not: Windows'ta "Verified publisher" olarak gorunmek icin YildizLab adina bir kod imzalama sertifikasi gerekir. Bu paket installer metadata'sina yayimci bilgisini yazar, ancak sertifika olmadan Windows bazi guvenlik ekranlarinda "Unknown publisher" gosterebilir.
-
-## Render Free Hiz Ayari
-
-Render ucretsiz web servisleri bir sure trafik almazsa uykuya gecebilir. Bu pakette Render icin hiz iyilestirmeleri hazirdir:
-
-- `/api/health`: GitHub Actions keep-alive icin hafif kontrol endpoint'i
-- Gzip: HTML, CSS, JS ve JSON yanitlari sikistirilir
-- Cache-Control: logo ve statik dosyalar tarayici tarafinda onbellege alinir
-- Logo: HTML icine gomulu base64 yerine `assets/trackcut.png` olarak sunulur
-
-Keep-alive kullanmak icin GitHub reposunda su repository variable eklenebilir:
+The Windows installer is written to:
 
 ```text
-TRAKCUT_RENDER_URL=https://SIZIN-TRAKCUT-ADRESINIZ.onrender.com
+release/TrakCut-Setup-0.2.4.exe
 ```
 
-Sonra `.github/workflows/render-keepalive.yml` workflow'u her 10 dakikada bir `/api/health` adresini cagirir. Bu, Render Free soguk baslama beklemesini azaltir; ancak servis uyanik kaldigi icin aylik free instance saatini daha hizli tuketir. Tek bir web servisinde yaklasik 720 saat/ay kullanir, Render Free kotasi 750 saat/ay oldugu icin genelde yeterlidir. Birden fazla free servis varsa kota dolabilir.
+## GitHub + Render Deployment
 
-Kalici ve en hizli cozum Render'da paid instance'a gecmektir; paid instance uykuya gecmez.
+Upload the contents of the web package to the root of a GitHub repository:
 
-## Not
+```text
+index.html
+app.js
+styles.css
+server.js
+package.json
+render.yaml
+assets/
+.github/
+```
 
-Sadece `index.html` dosyasini tek basina yuklemek tam analiz icin yeterli degildir.
-rsID sorgulari, PubMed/NCBI veri cekme, REBASE enzim guncelleme ve update kontrolu icin `server.js` de calismalidir.
+Then create a Render Web Service from that repository.
+
+Recommended Render settings:
+
+```text
+Environment: Node
+Build command: npm install
+Start command: npm start
+```
+
+If Render keeps showing an older build, use:
+
+```text
+Manual Deploy > Clear build cache & deploy
+```
+
+## Updating REBASE Enzyme Data
+
+In the interface, use the refresh icon beside the enzyme set selector. It updates the bundled enzyme data cache when the backend has access to REBASE data.
+
+## Desktop Update Manifest
+
+The desktop app can check a GitHub-hosted manifest from `About > Check for updates`.
+
+1. Create a GitHub Release such as `v0.2.4`.
+2. Upload `release/TrakCut-Setup-0.2.4.exe` to that release.
+3. Copy `latest.example.json` to `latest.json`.
+4. Replace `downloadUrl` and `releaseUrl` with your real GitHub release URLs.
+5. Put the raw GitHub URL of `latest.json` into `package.json` under:
+
+```json
+"build.extraMetadata.trakcut.updateManifestUrl"
+```
+
+6. Rebuild the desktop installer once.
+
+Windows may still show "Unknown publisher" unless the installer is signed with a valid code-signing certificate. The project metadata identifies the publisher as YıldızLab, but certificate signing is a separate Windows security requirement.
+
+## Contact
+
+Mustafa Yildiz  
+YıldızLab  
+Trakya University, Faculty of Medicine, Department of Biophysics  
+22030 AD Merkez/Edirne, Turkiye  
+myildiz@live.com
