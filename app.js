@@ -180,6 +180,11 @@ const translations = {
     baseUnit: "baz",
     primerNear3: "Primer 3' yakını",
     primerInternal: "Primer içi",
+    mismatchOriginalSequence: "Orijinal sekans",
+    mismatchMutatedSequence: "Mismatch sonrası sekans",
+    introducedMismatch: "Mismatch bazı",
+    engineeredCutMotif: "Oluşturulan kesim motifi",
+    showVirtualGel: "Sanal jelde göster",
     gelEyebrow: "Elektroforez",
     gelTitle: "Beklenen PCR-RFLP jel paterni",
     virtualGel: "Sanal jel",
@@ -357,6 +362,11 @@ const translations = {
     baseUnit: "base",
     primerNear3: "Near primer 3' end",
     primerInternal: "Inside primer",
+    mismatchOriginalSequence: "Original sequence",
+    mismatchMutatedSequence: "Sequence after mismatch",
+    introducedMismatch: "Introduced mismatch base",
+    engineeredCutMotif: "Engineered cut motif",
+    showVirtualGel: "Show virtual gel",
     gelEyebrow: "Electrophoresis",
     gelTitle: "Expected PCR-RFLP gel pattern",
     virtualGel: "Virtual gel",
@@ -2505,6 +2515,7 @@ function buildPrioritizedDesigns(natural, engineered, maxChanges) {
       commercial: result.commercial,
       priority: result.priority || 0,
       indelPriority: result.indelPriority || 0,
+      cutPaletteClass: `cut-palette-${paletteIndex(`${result.enzyme}-${result.motif}`)}`,
       motif: result.motif,
       enzymeMotif: result.targetMotif || result.motif,
     }));
@@ -3084,6 +3095,77 @@ function renderEngineered(results) {
   renderDesignGroup("#twoBaseDesignResults", results.filter((result) => result.changeCount === 2), t("noTwoBase"));
 }
 
+function enzymeForDesign(design) {
+  return enzymes.find(
+    (candidate) => candidate.name === design.enzyme && [design.enzymeMotif, design.motif].includes(candidate.motif),
+  ) || enzymes.find((candidate) => candidate.name === design.enzyme);
+}
+
+function engineeredCutSequenceMap(design, snp) {
+  if (!design || !snp || design.type !== "engineered") {
+    return "";
+  }
+
+  const enzyme = enzymeForDesign(design);
+  if (!enzyme) {
+    return "";
+  }
+
+  const sequence = alleleSequence(snp, design.allele);
+  const start = design.locus - 1;
+  const engineeredSequence = applyWindowChanges(sequence, start, design.changes);
+  const cutStarts = findMotifPositions(engineeredSequence, enzyme.motif);
+  const motifLength = enzyme.motif.length;
+  const mismatchPositions = new Set(design.changes.map((change) => start + change.index));
+  const motifIntervals = cutStarts.map((position) => ({
+    start: position,
+    end: position + motifLength,
+  }));
+
+  const renderSequence = (seq, mode) => [...seq]
+    .map((base, index) => {
+      const inMotif = motifIntervals.some((interval) => index >= interval.start && index < interval.end);
+      const isMismatch = mismatchPositions.has(index);
+      if (!inMotif && !isMismatch) {
+        return escapeHtml(base);
+      }
+
+      const classes = ["cut-base"];
+      const titleParts = [];
+      if (inMotif) {
+        classes.push("cut-engineered-site");
+        titleParts.push(`${t("engineeredCutMotif")} ${motifIntervals.find((interval) => index >= interval.start && index < interval.end).start + 1}`);
+      }
+      if (isMismatch) {
+        classes.push(mode === "mutated" ? "cut-mismatch-base" : "cut-mismatch-original");
+        titleParts.push(t("introducedMismatch"));
+      }
+      return `<span class="${classes.join(" ")}" title="${escapeHtml(titleParts.join(" | "))}">${escapeHtml(base)}</span>`;
+    })
+    .join("");
+
+  return `<div class="natural-cut-map engineered-cut-map">
+    <div class="cut-map-head">
+      <strong>${escapeHtml(design.enzyme)} ${escapeHtml(enzyme.motif)}</strong>
+      <span>${escapeHtml(t("allele", { allele: design.allele }))} | ${escapeHtml(design.changeText)}</span>
+    </div>
+    <div class="cut-map-legend">
+      <span><i class="legend-engineered"></i>${t("engineeredCutMotif")}</span>
+      <span><i class="legend-mismatch"></i>${t("introducedMismatch")}</span>
+    </div>
+    <div class="engineered-sequence-pair">
+      <div>
+        <strong>${t("mismatchOriginalSequence")}</strong>
+        <div class="cut-sequence">${renderSequence(sequence, "original")}</div>
+      </div>
+      <div>
+        <strong>${t("mismatchMutatedSequence")}</strong>
+        <div class="cut-sequence">${renderSequence(engineeredSequence, "mutated")}</div>
+      </div>
+    </div>
+  </div>`;
+}
+
 function scoreValue(result) {
   if (result.type === "natural") {
     return 1000;
@@ -3100,7 +3182,10 @@ function renderDesignGroup(selector, results, emptyMessage) {
 
   body.innerHTML = results
     .map(
-      (result) => `<tr class="design-row ${escapeHtml(result.isomerClass || "")}" data-design-id="${escapeHtml(result.id)}">
+      (result, index) => {
+        const detailId = `${selector.replace(/[^a-z0-9]/gi, "")}-detail-${index}`;
+        const rowClass = [result.isomerClass || "", result.cutPaletteClass || ""].filter(Boolean).join(" ");
+        return `<tr class="design-row ${escapeHtml(rowClass)}" data-design-id="${escapeHtml(result.id)}" data-detail-id="${escapeHtml(detailId)}">
         <td><strong>${escapeHtml(result.enzyme)}</strong></td>
         <td>${isomerBadge(result)}</td>
         <td><span class="tag">${escapeHtml(result.allele)}</span></td>
@@ -3110,18 +3195,49 @@ function renderDesignGroup(selector, results, emptyMessage) {
         <td>${escapeHtml(result.scoreText)}</td>
         <td>${supplierBadge(result)}</td>
         <td>${escapeHtml(result.motif)}</td>
-      </tr>`,
+      </tr>
+      <tr class="detail-row engineered-detail-row ${escapeHtml(rowClass)}" id="${escapeHtml(detailId)}" hidden>
+        <td colspan="9">
+          ${engineeredCutSequenceMap(result, currentState?.snp)}
+          <button class="detail-toggle gel-detail-button" type="button" data-design-id="${escapeHtml(result.id)}">${t("showVirtualGel")}</button>
+        </td>
+      </tr>`;
+      },
     )
     .join("");
+
+  const selectDesign = (design, row) => {
+    selectedDesign = design;
+    document.querySelectorAll(".design-row.selected").forEach((selected) => selected.classList.remove("selected"));
+    row?.classList.add("selected");
+    drawGel(currentState);
+  };
+
+  const toggleDetail = (row) => {
+    const detailRow = document.getElementById(row.dataset.detailId);
+    if (!detailRow) {
+      return;
+    }
+    detailRow.hidden = !detailRow.hidden;
+  };
 
   body.querySelectorAll(".design-row").forEach((row) => {
     row.addEventListener("click", () => {
       const design = currentState?.prioritized.find((item) => item.id === row.dataset.designId);
       if (design) {
-        selectedDesign = design;
-        document.querySelectorAll(".design-row.selected").forEach((selected) => selected.classList.remove("selected"));
-        row.classList.add("selected");
-        drawGel(currentState);
+        selectDesign(design, row);
+        toggleDetail(row);
+      }
+    });
+  });
+
+  body.querySelectorAll(".gel-detail-button").forEach((button) => {
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const design = currentState?.prioritized.find((item) => item.id === button.dataset.designId);
+      const row = body.querySelector(`.design-row[data-design-id="${CSS.escape(button.dataset.designId)}"]`);
+      if (design) {
+        selectDesign(design, row);
         document.querySelector("[data-tab='gel']").click();
       }
     });

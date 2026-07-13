@@ -1573,6 +1573,20 @@ td:nth-child(9),
     0 0 0 1px rgba(22, 132, 91, 0.18);
 }
 
+.legend-engineered {
+  background: rgba(47, 111, 176, 0.26);
+  box-shadow:
+    inset 0 -3px 0 #2f6fb0,
+    0 0 0 1px rgba(47, 111, 176, 0.16);
+}
+
+.legend-mismatch {
+  background: rgba(217, 119, 6, 0.28);
+  box-shadow:
+    inset 0 -3px 0 #d97706,
+    0 0 0 1px rgba(217, 119, 6, 0.18);
+}
+
 .cut-sequence {
   margin-top: 10px;
   border: 1px solid color-mix(in srgb, var(--cut-accent, #087f8c) 15%, var(--line));
@@ -1618,6 +1632,72 @@ td:nth-child(9),
   background: #b63f31;
   box-shadow: none;
   font-weight: 900;
+}
+
+.cut-engineered-site {
+  color: #174a7c;
+  background: rgba(47, 111, 176, 0.2);
+  box-shadow:
+    inset 0 -3px 0 #2f6fb0,
+    0 0 0 1px rgba(47, 111, 176, 0.12);
+  font-weight: 900;
+}
+
+.cut-mismatch-original {
+  color: #78350f;
+  background: rgba(251, 191, 36, 0.3);
+  box-shadow:
+    inset 0 -3px 0 #d97706,
+    0 0 0 1px rgba(217, 119, 6, 0.14);
+  font-weight: 900;
+}
+
+.cut-mismatch-base {
+  border-radius: 4px;
+  padding: 2px 4px;
+  color: #fff;
+  background: #d97706;
+  box-shadow:
+    0 0 0 1px rgba(146, 64, 14, 0.2),
+    0 3px 10px rgba(217, 119, 6, 0.28);
+  font-weight: 950;
+}
+
+.engineered-detail-row td {
+  background: color-mix(in srgb, var(--cut-soft, #e4f5f3) 54%, #fff);
+}
+
+.engineered-cut-map {
+  border-color: color-mix(in srgb, var(--cut-accent, #087f8c) 18%, var(--line));
+}
+
+.engineered-sequence-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.engineered-sequence-pair strong {
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.gel-detail-button {
+  margin-top: 12px;
+  border-color: color-mix(in srgb, var(--cut-accent, #087f8c) 24%, var(--line));
+  color: var(--cut-dark, var(--accent));
+  background: #fff;
+}
+
+.gel-detail-button:hover {
+  background: color-mix(in srgb, var(--cut-soft, #e4f5f3) 80%, #fff);
+}
+
+@media (max-width: 920px) {
+  .engineered-sequence-pair {
+    grid-template-columns: 1fr;
+  }
 }
 
 .iso-0 { --iso-color: #087f8c; }
