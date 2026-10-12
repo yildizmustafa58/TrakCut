@@ -1678,6 +1678,15 @@ td:nth-child(9),
   margin-top: 12px;
 }
 
+.engineered-sequence-pair > div {
+  min-width: 0;
+}
+
+.engineered-sequence-pair > div + div {
+  border-left: 1px solid color-mix(in srgb, var(--cut-accent, #087f8c) 28%, var(--line));
+  padding-left: 12px;
+}
+
 .engineered-sequence-pair strong {
   color: var(--ink);
   font-size: 14px;
@@ -1697,6 +1706,13 @@ td:nth-child(9),
 @media (max-width: 920px) {
   .engineered-sequence-pair {
     grid-template-columns: 1fr;
+  }
+
+  .engineered-sequence-pair > div + div {
+    border-top: 1px solid color-mix(in srgb, var(--cut-accent, #087f8c) 28%, var(--line));
+    border-left: 0;
+    padding-top: 12px;
+    padding-left: 0;
   }
 }
 

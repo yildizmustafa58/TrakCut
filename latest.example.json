@@ -1,6 +1,6 @@
 {
-  "version": "0.2.4",
-  "downloadUrl": "https://github.com/YOUR-GITHUB-USER/YOUR-REPO/releases/download/v0.2.4/TrakCut-Setup-0.2.4.exe",
-  "releaseUrl": "https://github.com/YOUR-GITHUB-USER/YOUR-REPO/releases/tag/v0.2.4",
+  "version": "0.2.5",
+  "downloadUrl": "https://github.com/YOUR-GITHUB-USER/YOUR-REPO/releases/download/v0.2.5/TrakCut-Setup-0.2.5.exe",
+  "releaseUrl": "https://github.com/YOUR-GITHUB-USER/YOUR-REPO/releases/tag/v0.2.5",
   "notes": "Indel-aware natural and mismatch filtering, homologous mismatch projection across deletion/insertion alleles, MboI-style non-discriminatory candidate removal, mismatch sequence maps, and optional virtual gel preview."
 }

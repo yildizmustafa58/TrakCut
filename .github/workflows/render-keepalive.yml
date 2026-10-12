@@ -1,0 +1,15 @@
+name: Render keep-alive
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    if: ${{ vars.TRAKCUT_RENDER_URL != '' }}
+    steps:
+      - name: Ping TrakCut health endpoint
+        run: |
+          curl --fail --silent --show-error --max-time 20 "${{ vars.TRAKCUT_RENDER_URL }}/api/health"

@@ -6,3 +6,18 @@ dist/
 npm-debug.log*
 TrakCut-*.exe
 *.blockmap
+
+# Local backups and export copies; the project root is the source of truth.
+/.agents/
+/.codex/
+/github-render-repo/
+/web-export/
+/TrakCut-github-render-ready-*/
+/UPLOAD-THIS-TrakCut-Render-GitHub-*/
+/TrakCut-*.zip
+/UPLOAD-THIS-TrakCut-Render-GitHub-*.zip
+/TrakCut-*.pptx
+/TrakCut*.pptx
+/TrakCut-*source*.html
+/TrakCut-html-kaynak-editor-snippet.html
+/ncbi_rs*.json

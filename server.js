@@ -29,6 +29,7 @@ let enzymeRefreshPromise = null;
 const ncbiCache = new Map();
 const pubmedCache = new Map();
 const ensemblCache = new Map();
+let offlineVariantCache = null;
 
 const mimeTypes = {
   ".html": "text/html; charset=utf-8",
@@ -477,7 +478,16 @@ async function serveNcbiRefsnp(request, response) {
         });
       setCached(ncbiCache, rsNumber, alleleRequest);
     }
-    const alleleModel = await alleleRequest;
+    let alleleModel;
+    try {
+      alleleModel = await alleleRequest;
+    } catch (error) {
+      deleteCached(ncbiCache, rsNumber);
+      alleleModel = loadOfflineNcbiVariantModel(rsNumber);
+      if (!alleleModel) {
+        throw error;
+      }
+    }
     response.writeHead(200, {
       ...securityHeaders,
       "Content-Type": "application/json; charset=utf-8",
@@ -488,6 +498,58 @@ async function serveNcbiRefsnp(request, response) {
     response.writeHead(502, { ...securityHeaders, "Content-Type": "application/json; charset=utf-8" });
     response.end(JSON.stringify({ error: error.message }));
   }
+}
+
+function loadOfflineVariantCatalog() {
+  if (offlineVariantCache) {
+    return offlineVariantCache;
+  }
+  try {
+    const payload = JSON.parse(fs.readFileSync(path.join(root, "assets", "offline-variants.json"), "utf8"));
+    offlineVariantCache = payload?.variants || {};
+  } catch {
+    offlineVariantCache = {};
+  }
+  return offlineVariantCache;
+}
+
+function loadOfflineNcbiVariantModel(rsNumber) {
+  const id = `rs${String(rsNumber).replace(/^rs/i, "")}`.toLowerCase();
+  const record = loadOfflineVariantCatalog()[id];
+  if (!record || !record.referenceAllele || !record.alternateAlleles?.length) {
+    return null;
+  }
+  const reference = normalizeAlleleLabel(record.referenceAllele);
+  const alternates = uniqueAlleleLabels(record.alternateAlleles);
+  const observedAlleles = uniqueAlleleLabels(record.alleles || [reference, ...alternates]);
+  const alleleSequenceByLabel = record.alleleSequenceByLabel || Object.fromEntries([reference, ...alternates].map((allele) => [allele, allele]));
+  const chromosome = record.chromosome ? String(record.chromosome) : null;
+  const position1 = Number(record.position1);
+  const seqId = chromosome && /^\d+$/.test(chromosome) ? `NC_${chromosome.padStart(6, "0")}.10` : null;
+  return {
+    id,
+    reference,
+    referenceSequence: reference,
+    referenceSpan: 1,
+    alternates,
+    activeAlternates: alternates,
+    observedAlleles: observedAlleles.length ? observedAlleles : [reference, ...alternates],
+    alleleSequenceByLabel,
+    alleleFrequencies: null,
+    alleles: [reference, ...alternates],
+    seqId,
+    chromosome,
+    position0: Number.isFinite(position1) ? position1 - 1 : null,
+    position1: Number.isFinite(position1) ? position1 : null,
+    variantType: "snv",
+    assembly: record.build || "GRCh38",
+    flankLeft: record.flankLeft || "",
+    flankRight: record.flankRight || "",
+    gene: record.gene || "",
+    geneCandidates: record.gene ? [record.gene] : [],
+    refseqAccessions: seqId ? [seqId] : [],
+    source: record.source || "TrakCut offline variant catalog",
+  };
 }
 
 async function fetchNcbiAlleleModel(rsNumber) {
@@ -569,6 +631,9 @@ async function serveEnsemblProxy(request, response) {
       return;
     }
 
+    if (remotePath.startsWith("/variation/human/") && !parsed.searchParams.has("content-type")) {
+      parsed.searchParams.set("content-type", "application/json");
+    }
     const remoteUrl = `${ensemblBaseUrl}${remotePath}${parsed.search}`;
     let ensemblRequest = getCached(ensemblCache, remoteUrl);
     if (!ensemblRequest) {

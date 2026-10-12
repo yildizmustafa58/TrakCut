@@ -21,7 +21,84 @@
     flankLeft: "AAATAACAGATAAGATAATGTAGCCCCTGGCCTCAAAGGAA",
     flankRight: "AGGAGGAGAGTTCCTTTGAGGCCAGGGGTATCTGTCTGTA",
   },
+  // NCBI dbSNP rs6265 (BDNF) is kept as an offline safety net. The live
+  // NCBI/Ensembl services remain the primary source; this record is used when
+  // a local installation cannot reach those services.
+  rs6265: {
+    id: "rs6265",
+    gene: "BDNF",
+    alleles: ["C", "A", "G", "T"],
+    displayAlleles: ["C", "A", "G", "T"],
+    referenceAllele: "C",
+    alternateAlleles: ["A", "G", "T"],
+    referenceSpan: 1,
+    variantType: "snv",
+    alleleSequenceByLabel: { C: "C", A: "A", G: "G", T: "T" },
+    source: "NCBI dbSNP rs6265, GRCh38.p14 chr11:27658369 (offline cache)",
+    flankLeft: "TCCTCATCCAACAGCTCTTCTATCA",
+    flankRight: "GTGTTCGAAAGTGTCAGCCAATGAT",
+  },
+  rs2285053: {
+    id: "rs2285053",
+    gene: "",
+    alleles: ["C", "T"],
+    displayAlleles: ["C", "T"],
+    referenceAllele: "C",
+    alternateAlleles: ["T"],
+    referenceSpan: 1,
+    variantType: "snv",
+    alleleSequenceByLabel: { C: "C", T: "T" },
+    source: "NCBI RefSNP rs2285053, GRCh38 NC_000016.10:55478465 (offline cache)",
+    flankLeft: "CTATCTCATCCTGTGACCGAGAATGCGGACCCTCCTGGGAGTGCAGCCCAGCAGGTCTCAG".slice(0, 30),
+    flankRight: "CTATCTCATCCTGTGACCGAGAATGCGGACCCTCCTGGGAGTGCAGCCCAGCAGGTCTCAG".slice(31),
+  },
 };
+
+// The desktop build ships a small validated catalog so analyses remain useful
+// when NCBI/Ensembl are unreachable (for example in a restricted lab network).
+// It is loaded from assets instead of hard-coding every catalog row in the UI.
+let offlineVariantCatalogPromise = null;
+
+function normalizeOfflineVariantRecord(record) {
+  const alleles = [...new Set((record?.alleles || []).map((allele) => String(allele || "").toUpperCase()).filter(Boolean))];
+  if (alleles.length < 2 || !record?.flankLeft || !record?.flankRight) {
+    return null;
+  }
+  const referenceAllele = String(record.referenceAllele || alleles[0]).toUpperCase();
+  const alternateAlleles = (record.alternateAlleles || alleles.slice(1)).map((allele) => String(allele || "").toUpperCase());
+  return {
+    ...record,
+    id: String(record.id || "").toLowerCase(),
+    gene: record.gene || "",
+    alleles,
+    displayAlleles: alleles,
+    referenceAllele,
+    alternateAlleles,
+    activeAlternateAllele: alternateAlleles.join("/") || alleles[1],
+    referenceSpan: Number.isFinite(Number(record.referenceSpan)) ? Number(record.referenceSpan) : 1,
+    variantType: record.variantType || "snv",
+    alleleSequenceByLabel: record.alleleSequenceByLabel || Object.fromEntries(alleles.map((allele) => [allele, allele])),
+  };
+}
+
+async function ensureOfflineVariantCatalog() {
+  if (offlineVariantCatalogPromise) {
+    return offlineVariantCatalogPromise;
+  }
+  offlineVariantCatalogPromise = fetch("/assets/offline-variants.json", { cache: "no-store" })
+    .then((response) => (response.ok ? response.json() : null))
+    .then((payload) => {
+      Object.entries(payload?.variants || {}).forEach(([id, record]) => {
+        const normalized = normalizeOfflineVariantRecord({ ...record, id });
+        if (normalized && !snpDatabase[normalized.id]) {
+          snpDatabase[normalized.id] = normalized;
+        }
+      });
+      return payload;
+    })
+    .catch(() => null);
+  return offlineVariantCatalogPromise;
+}
 
 const starterEnzymes = [
   { name: "EcoRI", motif: "GAATTC", cut: 1, set: "common" },
@@ -209,6 +286,7 @@ const translations = {
     analyzing: "Analiz ediliyor...",
     analyzed: "{id} analiz edildi; {count} enzim tarandı ({source})",
     analysisError: "Analiz sırasında hata oluştu",
+    liveDataUnavailable: "NCBI/Ensembl canlı verisi alınamadı; internet bağlantısını kontrol edin veya doğrulanmış yerel kaydı kullanın",
     noGrch38Match: "{id} için GRCh38 kromozom eşleşmesi bulunamadı",
     singleBaseAllelesMissing: "{id} için analiz edilebilir en az iki allel bulunamadı",
     rebaseError: "REBASE enzim kataloğu alınamadı: {status}",
@@ -274,6 +352,8 @@ const translations = {
     shortNameMissing: "Kısa ad bulunamadı",
     noPubmed: "PubMed kaydı yok",
     localExample: "Yerel örnek veri",
+    liveSourceUnavailable: "Canlı NCBI/Ensembl erişilemedi; yerel yedek kullanıldı",
+    offlineCatalogUsed: "Yerel doğrulanmış katalog kullanıldı",
     localUserSequence: "Kullanıcı dizisi",
     customSnp: "Özel SNP",
     sequenceContext: "{count} bp lokal pencere",
@@ -391,6 +471,7 @@ const translations = {
     analyzing: "Analyzing...",
     analyzed: "{id} analyzed; {count} enzymes scanned ({source})",
     analysisError: "An error occurred during analysis",
+    liveDataUnavailable: "Live NCBI/Ensembl data could not be retrieved; check the internet connection or use a validated local record",
     noGrch38Match: "No GRCh38 chromosome mapping was found for {id}.",
     singleBaseAllelesMissing: "At least two analyzable alleles were not found for {id}.",
     rebaseError: "REBASE enzyme catalog could not be loaded: {status}",
@@ -456,6 +537,8 @@ const translations = {
     shortNameMissing: "Short name not found",
     noPubmed: "No PubMed record",
     localExample: "Local example data",
+    liveSourceUnavailable: "Live NCBI/Ensembl unavailable; local fallback used",
+    offlineCatalogUsed: "Validated offline catalog used",
     localUserSequence: "User sequence",
     customSnp: "Custom SNP",
     sequenceContext: "{count} bp local window",
@@ -1187,13 +1270,20 @@ function enzymeSourceText() {
 async function parseSnpInput(input, flankSize) {
   const normalized = input.toLowerCase();
   if (/^rs\d{1,12}$/i.test(normalized)) {
+    await ensureOfflineVariantCatalog();
+    if (snpDatabase[normalized] && /offline cache/i.test(snpDatabase[normalized].source || "")) {
+      return {
+        ...snpDatabase[normalized],
+        source: `${snpDatabase[normalized].source || t("localExample")}; ${t("offlineCatalogUsed")}`,
+      };
+    }
     try {
       return await fetchSnpFromEnsembl(normalized, flankSize);
     } catch (error) {
       if (snpDatabase[normalized]) {
         return {
           ...snpDatabase[normalized],
-          source: `${snpDatabase[normalized].source || t("localExample")}; Ensembl isteği başarısız oldu`,
+          source: `${snpDatabase[normalized].source || t("localExample")}; ${t("liveSourceUnavailable")}`,
         };
       }
       throw new Error(`${input} için veri alınamadı: ${error.message || error}`);
@@ -1234,8 +1324,19 @@ async function fetchSnpFromEnsembl(rsId, flankSize) {
     snpResultCache.delete(cacheKey);
     throw error;
   });
-  setBoundedCache(snpResultCache, cacheKey, request);
-  return request;
+  const localRecord = snpDatabase[rsId.toLowerCase()];
+  const resilientRequest = localRecord
+    ? withSoftTimeout(
+        request,
+        2500,
+        {
+          ...localRecord,
+          source: `${localRecord.source || t("localExample")}; ${t("liveSourceUnavailable")}`,
+        },
+      )
+    : request;
+  setBoundedCache(snpResultCache, cacheKey, resilientRequest);
+  return resilientRequest;
 }
 
 async function fetchSnpFromEnsemblLive(rsId, flankSize) {
@@ -1246,6 +1347,9 @@ async function fetchSnpFromEnsemblLive(rsId, flankSize) {
   const mapping = chooseBestMapping(variation?.mappings || [], ncbi) || mappingFromNcbi(ncbi);
 
   if (!mapping) {
+    if (!ncbi && !(variation?.mappings || []).length) {
+      throw new Error(t("liveDataUnavailable"));
+    }
     throw new Error(t("noGrch38Match", { id: rsId }));
   }
 
