@@ -1344,11 +1344,14 @@ async function fetchSnpFromEnsembl(rsId, flankSize) {
 }
 
 async function fetchSnpFromEnsemblLive(rsId, flankSize) {
-  const [ncbi, variation] = await Promise.all([
+  const [fullNcbi, fastNcbiPlacement, variation] = await Promise.all([
     withSoftTimeout(fetchNcbiAlleles(rsId), OPTIONAL_REMOTE_TIMEOUT_MS, null),
+    withSoftTimeout(fetchJson(`/api/ncbi/placement/${rsId}`, 20000).catch(() => null), 15000, null),
     fetchJson(`${ENSEMBL_BASE_URL}/variation/human/${rsId}?`).catch(() => null),
   ]);
-  const mapping = chooseBestMapping(variation?.mappings || [], ncbi) || mappingFromNcbi(ncbi);
+  const ncbi = fullNcbi || fastNcbiPlacement;
+  const ensemblMapping = chooseBestMapping(variation?.mappings || [], ncbi);
+  const mapping = ensemblMapping || mappingFromNcbi(ncbi);
 
   if (!mapping) {
     if (!ncbi && !(variation?.mappings || []).length) {
@@ -1357,47 +1360,43 @@ async function fetchSnpFromEnsemblLive(rsId, flankSize) {
     throw new Error(t("noGrch38Match", { id: rsId }));
   }
 
-  const displayedAlleles = parseAlleles(mapping.allele_string);
-  const isIndel = ncbi?.variantType === "indel";
-  const ncbiObservedAlleles = !isIndel && ncbi?.observedAlleles?.length ? ncbi.observedAlleles : null;
-  const ncbiActiveAlternates = ncbi?.activeAlternates?.length ? ncbi.activeAlternates : ncbi?.alternates;
-  const analysisAlleles = buildAnalysisAlleles(ncbi, displayedAlleles);
-  const analysisAlternates = analysisAlleles.filter((allele) => allele !== (ncbi?.reference || analysisAlleles[0]));
-  const displayAlleles = isIndel && analysisAlleles.length
-    ? analysisAlleles
-    : ncbiObservedAlleles || (displayedAlleles.length ? displayedAlleles : analysisAlleles);
-  const sourceObservedAlleles = isIndel ? analysisAlleles : ncbiObservedAlleles;
-  const activeAlternate = analysisAlternates[0];
-  const alleles = analysisAlleles;
-  if (alleles.length < 2) {
-    throw new Error(t("singleBaseAllelesMissing", { id: rsId }));
-  }
-
-  const start = ncbi?.position1 || mapping.start;
-  const referenceSpan = Number.isFinite(Number(ncbi?.referenceSpan))
+  const preliminaryStart = ncbi?.position1 || mapping.start;
+  const preliminaryReferenceSpan = Number.isFinite(Number(ncbi?.referenceSpan))
     ? Math.max(0, Number(ncbi.referenceSpan))
     : Math.max(1, mapping.end - mapping.start + 1);
-  const leftStart = Math.max(1, start - flankSize);
-  const rightEnd = start + Math.max(referenceSpan, 1) - 1 + flankSize;
+  const leftStart = Math.max(1, preliminaryStart - flankSize);
+  const rightEnd = preliminaryStart + Math.max(preliminaryReferenceSpan, 1) - 1 + flankSize;
   const sequencePromise = fetchText(
     `${ENSEMBL_BASE_URL}/sequence/region/human/${mapping.seq_region_name}:${leftStart}..${rightEnd}:1?`,
     "text/plain",
   ).then((seq) => ({ seq, leftStart, rightEnd, source: "ensembl" })).catch(async (ensemblError) => {
-    const fallbackNcbi = ncbi || await withSoftTimeout(fetchNcbiAlleles(rsId), 30000, null);
-    const matchedPlacement = fallbackNcbi &&
-      /^NC_\d+\.\d+$/.test(String(fallbackNcbi.seqId || "")) &&
-      /^GRCh38(?:\.|$)/i.test(String(fallbackNcbi.assembly || "")) &&
-      String(mapping.seq_region_name).toUpperCase() === String(fallbackNcbi.chromosome || "").toUpperCase() &&
-      Number(mapping.start) === Number(fallbackNcbi.position1);
-    if (!matchedPlacement) {
-      throw ensemblError;
-    }
     try {
       const backup = await fetchJson(`/api/ncbi/sequence/${rsId}?flank=${flankSize}`, 90000);
-      if (!backup?.seq || !Number.isSafeInteger(backup.leftStart) || !Number.isSafeInteger(backup.rightEnd)) {
-        throw new Error("NCBI genom dizisi geçersiz");
+      const placement = backup?.placement;
+      const matchedPlacement = placement &&
+        /^NC_\d+\.\d+$/.test(String(backup.seqId || "")) &&
+        /^GRCh38(?:\.|$)/i.test(String(backup.assembly || "")) &&
+        String(mapping.seq_region_name).toUpperCase() === String(backup.chromosome || "").toUpperCase() &&
+        Number(mapping.start) === Number(backup.position1) &&
+        Number(placement.position1) === Number(backup.position1) &&
+        Number(placement.referenceSpan) === Number(backup.referenceSpan) &&
+        String(placement.seqId) === String(backup.seqId) &&
+        Number.isSafeInteger(backup.referenceSpan) && backup.referenceSpan >= 0 &&
+        Number.isSafeInteger(backup.leftStart) && Number.isSafeInteger(backup.rightEnd) &&
+        backup.leftStart === Math.max(1, backup.position1 - flankSize) &&
+        backup.rightEnd === backup.position1 + Math.max(backup.referenceSpan, 1) - 1 + flankSize &&
+        typeof backup.seq === "string" && backup.seq.length === backup.rightEnd - backup.leftStart + 1;
+      if (!matchedPlacement) {
+        throw new Error("NCBI ve Ensembl GRCh38 yerleşimleri uyuşmuyor");
       }
-      return { seq: backup.seq, leftStart: backup.leftStart, rightEnd: backup.rightEnd, source: "ncbi", assembly: backup.assembly };
+      return {
+        seq: backup.seq,
+        leftStart: backup.leftStart,
+        rightEnd: backup.rightEnd,
+        source: "ncbi",
+        assembly: backup.assembly,
+        placement,
+      };
     } catch (ncbiError) {
       throw new Error(`${ensemblError.message}; NCBI dizi yedeği de başarısız: ${ncbiError.message}`);
     }
@@ -1415,6 +1414,26 @@ async function fetchSnpFromEnsemblLive(rsId, flankSize) {
     literaturePromise,
     regionPromise,
   ]);
+  // Sequence coordinates and alleles must come from the same placement. A late
+  // NCBI response may differ from Ensembl's span (notably for insertions).
+  const resolvedNcbi = sequenceResult.placement || ncbi;
+  const displayedAlleles = parseAlleles(mapping.allele_string);
+  const isIndel = resolvedNcbi?.variantType === "indel";
+  const ncbiObservedAlleles = !isIndel && resolvedNcbi?.observedAlleles?.length ? resolvedNcbi.observedAlleles : null;
+  const analysisAlleles = buildAnalysisAlleles(resolvedNcbi, displayedAlleles);
+  const analysisAlternates = analysisAlleles.filter((allele) => allele !== (resolvedNcbi?.reference || analysisAlleles[0]));
+  const displayAlleles = isIndel && analysisAlleles.length
+    ? analysisAlleles
+    : ncbiObservedAlleles || (displayedAlleles.length ? displayedAlleles : analysisAlleles);
+  const sourceObservedAlleles = isIndel ? analysisAlleles : ncbiObservedAlleles;
+  const alleles = analysisAlleles;
+  if (alleles.length < 2) {
+    throw new Error(t("singleBaseAllelesMissing", { id: rsId }));
+  }
+  const start = resolvedNcbi?.position1 || mapping.start;
+  const referenceSpan = Number.isFinite(Number(resolvedNcbi?.referenceSpan))
+    ? Math.max(0, Number(resolvedNcbi.referenceSpan))
+    : preliminaryReferenceSpan;
   const snpOffset = start - sequenceResult.leftStart;
   const left = sequenceResult.seq.slice(0, snpOffset).toUpperCase();
   const right = sequenceResult.seq.slice(snpOffset + referenceSpan).toUpperCase();
@@ -1422,12 +1441,12 @@ async function fetchSnpFromEnsemblLive(rsId, flankSize) {
   const regionSource = regionWithContext?.detail
     ? `; ${t("sourceRegion", { label: regionWithContext.label, detail: regionWithContext.detail })}`
     : "";
-  const ncbiSource = ncbi
+  const ncbiSource = resolvedNcbi
     ? t("sourceNcbi", {
-        reference: ncbi.reference,
+        reference: resolvedNcbi.reference,
         alternate: analysisAlternates.join("/"),
         observed: displayAlleleText(sourceObservedAlleles),
-        alternates: ncbi.alternates.join("/"),
+        alternates: resolvedNcbi.alternates.join("/"),
       })
     : "";
   const sequenceFallbackSource = sequenceResult.source === "ncbi"
@@ -1435,30 +1454,30 @@ async function fetchSnpFromEnsemblLive(rsId, flankSize) {
         assembly: sequenceResult.assembly,
         region: `${mapping.seq_region_name}:${sequenceResult.leftStart}..${sequenceResult.rightEnd}`,
       })
-    : variation ? "" : t("sourceEnsemblSequence", {
+    : ensemblMapping && displayedAlleles.length ? "" : t("sourceEnsemblSequence", {
         assembly: mapping.assembly_name,
         region: `${mapping.seq_region_name}:${leftStart}..${rightEnd}`,
       });
-  const variantSource = `${ncbiSource}${variation ? t("sourceEnsembl", {
-    alleles: (isIndel ? displayAlleles : displayedAlleles.length ? displayedAlleles : ncbi?.observedAlleles || alleles).join("/"),
+  const variantSource = `${ncbiSource}${ensemblMapping && displayedAlleles.length ? t("sourceEnsembl", {
+    alleles: displayedAlleles.join("/"),
     assembly: mapping.assembly_name,
     region: `${mapping.seq_region_name}:${leftStart}..${rightEnd}`,
     regionSource,
   }) : ""}`.replace(/;\s*$/, "");
 
   return {
-    id: variation?.name || ncbi?.id || rsId,
+    id: variation?.name || resolvedNcbi?.id || rsId,
     gene,
     region: regionWithContext,
     alleles,
     displayAlleles,
-    referenceAllele: ncbi?.reference || alleles[0],
+    referenceAllele: resolvedNcbi?.reference || alleles[0],
     alternateAlleles: analysisAlternates,
     activeAlternateAllele: analysisAlternates.join("/") || alleles[1],
-    alleleSequenceByLabel: ncbi?.alleleSequenceByLabel || buildAlleleSequenceByLabel(alleles),
+    alleleSequenceByLabel: resolvedNcbi?.alleleSequenceByLabel || buildAlleleSequenceByLabel(alleles),
     referenceSpan,
-    variantType: ncbi?.variantType || (isSingleBaseAlleleSet(alleles, ncbi?.alleleSequenceByLabel) ? "snv" : "indel"),
-    alleleFrequencies: remapAlleleFrequenciesForAnalysis(ncbi?.alleleFrequencies || null, analysisAlleles, ncbi),
+    variantType: resolvedNcbi?.variantType || (isSingleBaseAlleleSet(alleles, resolvedNcbi?.alleleSequenceByLabel) ? "snv" : "indel"),
+    alleleFrequencies: remapAlleleFrequenciesForAnalysis(resolvedNcbi?.alleleFrequencies || null, analysisAlleles, resolvedNcbi),
     literature,
     source: [variantSource, sequenceFallbackSource].filter(Boolean).join("; "),
     flankLeft: left,
@@ -1675,11 +1694,14 @@ function chooseBestMapping(mappings, ncbi) {
       Number(mapping.start) === Number(ncbi.position1),
   );
 
-  return ncbiMatchedMapping || grch38ChromosomeMappings[0];
+  // A mapping at a different chromosome/coordinate must not be combined with
+  // NCBI alleles and sequence. Prefer the verified NCBI placement instead.
+  return ncbi?.chromosome ? ncbiMatchedMapping || null : grch38ChromosomeMappings[0];
 }
 
 function mappingFromNcbi(ncbi) {
-  if (!ncbi?.chromosome || !Number.isFinite(Number(ncbi.position1))) {
+  if (!ncbi?.chromosome || !/^GRCh38(?:\.|$)/i.test(String(ncbi.assembly || "")) ||
+      !Number.isFinite(Number(ncbi.position1))) {
     return null;
   }
   const start = Number(ncbi.position1);

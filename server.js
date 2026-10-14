@@ -12,6 +12,8 @@ const maxRequestUrlLength = 2048;
 const remoteTimeoutMs = 45000;
 const apiCacheTtlMs = 10 * 60 * 1000;
 const maxApiCacheEntries = 500;
+const maxNcbiRawCacheEntries = 25;
+const ncbiRawCacheTtlMs = 60 * 1000;
 const rebaseUrl = "http://rebase.neb.com/rebase/emboss_e.txt";
 const rebaseType2Url = "http://rebase.neb.com/rebase/type2.txt";
 const rebaseSuppliersUrl = "http://rebase.neb.com/rebase/emboss_s.txt";
@@ -27,6 +29,7 @@ const runtimeEnzymeCachePath = path.join(runtimeCacheDir, "rebase-enzymes.json")
 let enzymeCache = null;
 let enzymeRefreshPromise = null;
 const ncbiCache = new Map();
+const ncbiRawCache = new Map();
 const pubmedCache = new Map();
 const ensemblCache = new Map();
 let offlineVariantCache = null;
@@ -109,6 +112,11 @@ const server = http.createServer((request, response) => {
 
   if (request.url.startsWith("/api/ncbi/sequence/")) {
     serveNcbiSequence(request, response);
+    return;
+  }
+
+  if (request.url.startsWith("/api/ncbi/placement/")) {
+    serveNcbiPlacement(request, response);
     return;
   }
 
@@ -259,12 +267,12 @@ function getCached(cache, key) {
   return entry.value;
 }
 
-function setCached(cache, key, value, ttlMs = apiCacheTtlMs) {
+function setCached(cache, key, value, ttlMs = apiCacheTtlMs, maxEntries = maxApiCacheEntries) {
   cache.set(key, {
     value,
     expiresAt: Date.now() + ttlMs,
   });
-  while (cache.size > maxApiCacheEntries) {
+  while (cache.size > maxEntries) {
     cache.delete(cache.keys().next().value);
   }
 }
@@ -507,6 +515,45 @@ function getLiveNcbiAlleleModel(rsNumber) {
   return alleleRequest;
 }
 
+function getNcbiRefsnpJson(rsNumber) {
+  let request = getCached(ncbiRawCache, rsNumber);
+  if (!request) {
+    request = fetchText(`${ncbiRefsnpBaseUrl}${rsNumber}`)
+      .then((body) => JSON.parse(body))
+      .catch((error) => {
+        deleteCached(ncbiRawCache, rsNumber);
+        throw error;
+      });
+    setCached(ncbiRawCache, rsNumber, request, ncbiRawCacheTtlMs, maxNcbiRawCacheEntries);
+  }
+  return request;
+}
+
+async function getNcbiPrimaryPlacement(rsNumber) {
+  const ncbi = parseNcbiAlleles(await getNcbiRefsnpJson(rsNumber));
+  if (!/^NC_\d+\.\d+$/.test(String(ncbi.seqId || "")) ||
+      !/^GRCh38(?:\.|$)/i.test(String(ncbi.assembly || "")) ||
+      !ncbi.chromosome ||
+      !Number.isSafeInteger(ncbi.position1) || ncbi.position1 < 1 ||
+      !Number.isSafeInteger(ncbi.referenceSpan) || ncbi.referenceSpan < 0 || ncbi.referenceSpan > 10000) {
+    throw new Error("NCBI GRCh38 chromosome placement is unavailable");
+  }
+  return ncbi;
+}
+
+async function serveNcbiPlacement(request, response) {
+  const match = /^\/api\/ncbi\/placement\/rs(\d{1,12})$/i.exec(request.url);
+  if (!match) {
+    sendJson(request, response, 400, { error: "Invalid rsID" });
+    return;
+  }
+  try {
+    sendJson(request, response, 200, await getNcbiPrimaryPlacement(match[1]), "public, max-age=3600");
+  } catch (error) {
+    sendJson(request, response, 502, { error: error.message });
+  }
+}
+
 async function serveNcbiSequence(request, response) {
   try {
     const parsed = new URL(request.url, "http://localhost");
@@ -518,15 +565,12 @@ async function serveNcbiSequence(request, response) {
       return;
     }
 
-    const ncbi = await getLiveNcbiAlleleModel(match[1]);
+    // The sequence fallback only needs the chromosome placement. Do not wait for
+    // the optional SNP web page or gene-summary requests in the full model.
+    const ncbi = await getNcbiPrimaryPlacement(match[1]);
     const seqId = String(ncbi.seqId || "");
     const position1 = Number(ncbi.position1);
     const referenceSpan = Number(ncbi.referenceSpan);
-    if (!/^NC_\d+\.\d+$/.test(seqId) || !/^GRCh38(?:\.|$)/i.test(String(ncbi.assembly || "")) ||
-        !Number.isSafeInteger(position1) || position1 < 1 || !Number.isSafeInteger(referenceSpan) || referenceSpan < 0 || referenceSpan > 10000) {
-      throw new Error("NCBI GRCh38 chromosome placement is unavailable");
-    }
-
     const leftStart = Math.max(1, position1 - flank);
     const rightEnd = position1 + Math.max(referenceSpan, 1) - 1 + flank;
     const efetchUrl = new URL(pubmedFetchBaseUrl);
@@ -568,6 +612,10 @@ async function serveNcbiSequence(request, response) {
       rightEnd,
       seqId,
       assembly: ncbi.assembly,
+      chromosome: ncbi.chromosome,
+      position1,
+      referenceSpan,
+      placement: ncbi,
       source: "NCBI RefSeq",
     }, "public, max-age=3600");
   } catch (error) {
@@ -628,7 +676,7 @@ function loadOfflineNcbiVariantModel(rsNumber) {
 }
 
 async function fetchNcbiAlleleModel(rsNumber) {
-  const json = JSON.parse(await fetchText(`${ncbiRefsnpBaseUrl}${rsNumber}`));
+  const json = await getNcbiRefsnpJson(rsNumber);
   const topmedFrequencies = parseNcbiTopmedGlobalFrequencies(json);
   let alleleModel;
 
