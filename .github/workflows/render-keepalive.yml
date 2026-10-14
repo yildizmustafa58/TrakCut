@@ -12,4 +12,4 @@ jobs:
     steps:
       - name: Ping TrakCut health endpoint
         run: |
-          curl --fail --silent --show-error --max-time 20 "${{ vars.TRAKCUT_RENDER_URL }}/api/health"
+          curl --fail --silent --show-error --max-time 120 "${{ vars.TRAKCUT_RENDER_URL }}/api/health"

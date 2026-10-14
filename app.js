@@ -164,7 +164,7 @@ const MAX_CUSTOM_FLANK_SIZE = 500;
 const PROMOTER_WINDOW_BP = 2000;
 const OPTIONAL_REMOTE_TIMEOUT_MS = 6000;
 const FEATURE_REMOTE_TIMEOUT_MS = 5000;
-const CRITICAL_REMOTE_TIMEOUT_MS = 12000;
+const CRITICAL_REMOTE_TIMEOUT_MS = 55000;
 const GENE_REMOTE_TIMEOUT_MS = 18000;
 const RARE_ALLELE_PERCENT_THRESHOLD = 1;
 const MAX_SNP_INPUT_LENGTH = 1000;
@@ -1566,7 +1566,10 @@ function withSoftTimeout(promise, timeoutMs, fallback) {
 
 function fetchWithTimeout(url, options = {}, timeoutMs = CRITICAL_REMOTE_TIMEOUT_MS) {
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  const timer = window.setTimeout(
+    () => controller.abort(new Error(`Uzak veri servisi ${Math.round(timeoutMs / 1000)} saniyede yanıt vermedi`)),
+    timeoutMs,
+  );
   return fetch(url, { ...options, signal: controller.signal }).finally(() => {
     window.clearTimeout(timer);
   });
