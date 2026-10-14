@@ -163,9 +163,10 @@ const MIN_CUSTOM_FLANK_SIZE = 41;
 const MAX_CUSTOM_FLANK_SIZE = 500;
 const PROMOTER_WINDOW_BP = 2000;
 const OPTIONAL_REMOTE_TIMEOUT_MS = 6000;
-const FEATURE_REMOTE_TIMEOUT_MS = 5000;
+const FEATURE_REMOTE_TIMEOUT_MS = 18000;
+const REGION_REMOTE_TIMEOUT_MS = 20000;
 const CRITICAL_REMOTE_TIMEOUT_MS = 55000;
-const GENE_REMOTE_TIMEOUT_MS = 18000;
+const GENE_REMOTE_TIMEOUT_MS = 25000;
 const RARE_ALLELE_PERCENT_THRESHOLD = 1;
 const MAX_SNP_INPUT_LENGTH = 1000;
 const SNP_INPUT_AUTOGROW_CHAR_LIMIT = 180;
@@ -1275,12 +1276,6 @@ async function parseSnpInput(input, flankSize) {
   const normalized = input.toLowerCase();
   if (/^rs\d{1,12}$/i.test(normalized)) {
     await ensureOfflineVariantCatalog();
-    if (snpDatabase[normalized] && /offline cache/i.test(snpDatabase[normalized].source || "")) {
-      return {
-        ...snpDatabase[normalized],
-        source: `${snpDatabase[normalized].source || t("localExample")}; ${t("offlineCatalogUsed")}`,
-      };
-    }
     try {
       return await fetchSnpFromEnsembl(normalized, flankSize);
     } catch (error) {
@@ -1328,19 +1323,8 @@ async function fetchSnpFromEnsembl(rsId, flankSize) {
     snpResultCache.delete(cacheKey);
     throw error;
   });
-  const localRecord = snpDatabase[rsId.toLowerCase()];
-  const resilientRequest = localRecord
-    ? withSoftTimeout(
-        request,
-        2500,
-        {
-          ...localRecord,
-          source: `${localRecord.source || t("localExample")}; ${t("liveSourceUnavailable")}`,
-        },
-      )
-    : request;
-  setBoundedCache(snpResultCache, cacheKey, resilientRequest);
-  return resilientRequest;
+  setBoundedCache(snpResultCache, cacheKey, request);
+  return request;
 }
 
 async function fetchSnpFromEnsemblLive(rsId, flankSize) {
@@ -1403,7 +1387,7 @@ async function fetchSnpFromEnsemblLive(rsId, flankSize) {
   });
   const genePromise = withSoftTimeout(fetchGeneName(mapping, variation, ncbi), GENE_REMOTE_TIMEOUT_MS, t("geneNotFound"));
   const literaturePromise = withSoftTimeout(fetchPubMedLiterature(rsId), OPTIONAL_REMOTE_TIMEOUT_MS, null);
-  const regionPromise = withSoftTimeout(fetchFunctionalRegion(mapping), OPTIONAL_REMOTE_TIMEOUT_MS, {
+  const regionPromise = withSoftTimeout(fetchFunctionalRegion(mapping), REGION_REMOTE_TIMEOUT_MS, {
     label: t("regionUnknown"),
     tone: "unknown",
     detail: t("optionalRegionTimeout"),
@@ -1782,14 +1766,18 @@ async function fetchGeneName(mapping, variation = null, ncbi = null) {
     return combinedGeneName(ncbiDirectGene, ncbiGene);
   }
 
-  const nearbyGene = await fetchGeneNameFromNearbyGenes(mapping).catch(() => "");
-  if (nearbyGene) {
-    return combinedGeneName(ncbiDirectGene, nearbyGene);
-  }
-
-  const transcriptGene = await fetchGeneNameFromTranscripts(mapping).catch(() => "");
-  if (transcriptGene) {
-    return combinedGeneName(ncbiDirectGene, transcriptGene);
+  const remoteGene = await Promise.any([
+    fetchGeneNameFromNearbyGenes(mapping).then((gene) => {
+      if (!gene) throw new Error("Yakın gen adı bulunamadı");
+      return gene;
+    }),
+    fetchGeneNameFromTranscripts(mapping).then((gene) => {
+      if (!gene) throw new Error("Transkript gen adı bulunamadı");
+      return gene;
+    }),
+  ]).catch(() => "");
+  if (remoteGene) {
+    return combinedGeneName(ncbiDirectGene, remoteGene);
   }
 
   return ncbiDirectGene || t("geneNotFound");
@@ -1971,16 +1959,23 @@ async function fetchFunctionalRegion(mapping) {
   try {
     const position = Number(mapping.start);
     const chromosome = mapping.seq_region_name;
-    const pointFeatures = await fetchEnsemblFeatures(chromosome, position, position, [
-      "cds",
-      "utr",
-      "exon",
-      "transcript",
-      "regulatory",
-    ]);
     const promoterStart = Math.max(1, position - PROMOTER_WINDOW_BP);
     const promoterEnd = position + PROMOTER_WINDOW_BP;
-    const nearbyGenes = await fetchEnsemblFeatures(chromosome, promoterStart, promoterEnd, ["gene"]);
+    const [pointResult, nearbyResult] = await Promise.allSettled([
+      fetchEnsemblFeatures(chromosome, position, position, ["cds", "exon", "transcript", "regulatory"]),
+      fetchEnsemblFeatures(chromosome, promoterStart, promoterEnd, ["gene"]),
+    ]);
+    if (pointResult.status === "rejected" && nearbyResult.status === "rejected") {
+      throw new Error("Ensembl bölge anotasyonu alınamadı");
+    }
+    const pointFeatures = pointResult.status === "fulfilled" ? pointResult.value.features : [];
+    const completedPointTypes = pointResult.status === "fulfilled" ? pointResult.value.completedTypes : [];
+    const nearbyGenes = nearbyResult.status === "fulfilled" ? nearbyResult.value.features : [];
+    const codingFeatureFound = pointFeatures.some((feature) => feature.requestedFeature === "cds");
+    const criticalPointTypesComplete = ["cds", "exon", "transcript"].every((type) => completedPointTypes.includes(type));
+    if (!codingFeatureFound && (!criticalPointTypesComplete || (nearbyResult.status === "rejected" && !pointFeatures.length))) {
+      throw new Error("Ensembl bölge anotasyonu eksik");
+    }
 
     return classifyFunctionalRegion(pointFeatures, nearbyGenes, position);
   } catch {
@@ -1993,7 +1988,7 @@ async function fetchFunctionalRegion(mapping) {
 }
 
 async function fetchEnsemblFeatures(chromosome, start, end, featureTypes) {
-  const groups = await Promise.all(
+  const groups = await Promise.allSettled(
     featureTypes.map(async (featureType) => {
       const features = await withSoftTimeout(
         fetchJson(`${ENSEMBL_BASE_URL}/overlap/region/human/${chromosome}:${start}-${end}?feature=${featureType}`),
@@ -2007,7 +2002,14 @@ async function fetchEnsemblFeatures(chromosome, start, end, featureTypes) {
     }),
   );
 
-  return groups.flat();
+  const successfulGroups = groups.filter((group) => group.status === "fulfilled");
+  if (!successfulGroups.length) {
+    throw new Error("Ensembl bölge anotasyonu alınamadı");
+  }
+  return {
+    features: successfulGroups.flatMap((group) => group.value),
+    completedTypes: featureTypes.filter((_, index) => groups[index].status === "fulfilled"),
+  };
 }
 
 function classifyFunctionalRegion(pointFeatures, nearbyGenes, position) {
@@ -2024,7 +2026,15 @@ function classifyFunctionalRegion(pointFeatures, nearbyGenes, position) {
     };
   }
 
-  const utrFeature = bestFunctionalFeature(featuresOfType(pointFeatures, "utr", position), position);
+  const proteinCodingTranscripts = new Set(
+    pointFeatures
+      .filter((feature) => feature.requestedFeature === "transcript" && feature.biotype === "protein_coding")
+      .map((feature) => feature.id || feature.transcript_id),
+  );
+  const utrFeature = bestFunctionalFeature(
+    featuresOfType(pointFeatures, "exon", position).filter((feature) => proteinCodingTranscripts.has(feature.Parent)),
+    position,
+  );
   if (utrFeature) {
     const feature = featureDisplayName(utrFeature, regionGeneName);
     return {
