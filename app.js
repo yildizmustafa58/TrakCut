@@ -335,6 +335,8 @@ const translations = {
     sourceRegion: "Bölge {label}: {detail}",
     sourceNcbi: "NCBI dbSNP analiz allelleri {reference}>{alternate}; NCBI gözlenen {observed}; yerleşim {reference}>{alternates}; ",
     sourceEnsembl: "Ensembl allelleri {alleles}; Ensembl REST canlı, {assembly} {region}, zincir +1{regionSource}",
+    sourceEnsemblSequence: "genom dizisi Ensembl REST ({assembly} {region})",
+    sourceNcbiSequenceFallback: "genom dizisi NCBI RefSeq yedeğinden ({assembly} {region})",
     codingDetail: "{feature} kodlayan ekzon içinde",
     utrDetail: "{feature} çevrilmeyen bölge içinde",
     exonDetail: "{feature} ekzonu içinde",
@@ -520,6 +522,8 @@ const translations = {
     sourceRegion: "Region {label}: {detail}",
     sourceNcbi: "NCBI dbSNP analysis alleles {reference}>{alternate}; NCBI observed {observed}; placement {reference}>{alternates}; ",
     sourceEnsembl: "Ensembl alleles {alleles}; Ensembl REST live, {assembly} {region}, strand +1{regionSource}",
+    sourceEnsemblSequence: "genomic sequence from Ensembl REST ({assembly} {region})",
+    sourceNcbiSequenceFallback: "genomic sequence from NCBI RefSeq fallback ({assembly} {region})",
     codingDetail: "{feature} within coding exon",
     utrDetail: "{feature} within untranslated region",
     exonDetail: "{feature} within exon",
@@ -1378,7 +1382,26 @@ async function fetchSnpFromEnsemblLive(rsId, flankSize) {
   const sequencePromise = fetchText(
     `${ENSEMBL_BASE_URL}/sequence/region/human/${mapping.seq_region_name}:${leftStart}..${rightEnd}:1?`,
     "text/plain",
-  );
+  ).then((seq) => ({ seq, leftStart, rightEnd, source: "ensembl" })).catch(async (ensemblError) => {
+    const fallbackNcbi = ncbi || await withSoftTimeout(fetchNcbiAlleles(rsId), 30000, null);
+    const matchedPlacement = fallbackNcbi &&
+      /^NC_\d+\.\d+$/.test(String(fallbackNcbi.seqId || "")) &&
+      /^GRCh38(?:\.|$)/i.test(String(fallbackNcbi.assembly || "")) &&
+      String(mapping.seq_region_name).toUpperCase() === String(fallbackNcbi.chromosome || "").toUpperCase() &&
+      Number(mapping.start) === Number(fallbackNcbi.position1);
+    if (!matchedPlacement) {
+      throw ensemblError;
+    }
+    try {
+      const backup = await fetchJson(`/api/ncbi/sequence/${rsId}?flank=${flankSize}`, 90000);
+      if (!backup?.seq || !Number.isSafeInteger(backup.leftStart) || !Number.isSafeInteger(backup.rightEnd)) {
+        throw new Error("NCBI genom dizisi geçersiz");
+      }
+      return { seq: backup.seq, leftStart: backup.leftStart, rightEnd: backup.rightEnd, source: "ncbi", assembly: backup.assembly };
+    } catch (ncbiError) {
+      throw new Error(`${ensemblError.message}; NCBI dizi yedeği de başarısız: ${ncbiError.message}`);
+    }
+  });
   const genePromise = withSoftTimeout(fetchGeneName(mapping, variation, ncbi), GENE_REMOTE_TIMEOUT_MS, t("geneNotFound"));
   const literaturePromise = withSoftTimeout(fetchPubMedLiterature(rsId), OPTIONAL_REMOTE_TIMEOUT_MS, null);
   const regionPromise = withSoftTimeout(fetchFunctionalRegion(mapping), OPTIONAL_REMOTE_TIMEOUT_MS, {
@@ -1386,15 +1409,15 @@ async function fetchSnpFromEnsemblLive(rsId, flankSize) {
     tone: "unknown",
     detail: t("optionalRegionTimeout"),
   });
-  const [sequence, gene, literature, region] = await Promise.all([
+  const [sequenceResult, gene, literature, region] = await Promise.all([
     sequencePromise,
     genePromise,
     literaturePromise,
     regionPromise,
   ]);
-  const snpOffset = start - leftStart;
-  const left = sequence.slice(0, snpOffset).toUpperCase();
-  const right = sequence.slice(snpOffset + referenceSpan).toUpperCase();
+  const snpOffset = start - sequenceResult.leftStart;
+  const left = sequenceResult.seq.slice(0, snpOffset).toUpperCase();
+  const right = sequenceResult.seq.slice(snpOffset + referenceSpan).toUpperCase();
   const regionWithContext = regionWithLiteratureContext(region, literature);
   const regionSource = regionWithContext?.detail
     ? `; ${t("sourceRegion", { label: regionWithContext.label, detail: regionWithContext.detail })}`
@@ -1407,6 +1430,21 @@ async function fetchSnpFromEnsemblLive(rsId, flankSize) {
         alternates: ncbi.alternates.join("/"),
       })
     : "";
+  const sequenceFallbackSource = sequenceResult.source === "ncbi"
+    ? t("sourceNcbiSequenceFallback", {
+        assembly: sequenceResult.assembly,
+        region: `${mapping.seq_region_name}:${sequenceResult.leftStart}..${sequenceResult.rightEnd}`,
+      })
+    : variation ? "" : t("sourceEnsemblSequence", {
+        assembly: mapping.assembly_name,
+        region: `${mapping.seq_region_name}:${leftStart}..${rightEnd}`,
+      });
+  const variantSource = `${ncbiSource}${variation ? t("sourceEnsembl", {
+    alleles: (isIndel ? displayAlleles : displayedAlleles.length ? displayedAlleles : ncbi?.observedAlleles || alleles).join("/"),
+    assembly: mapping.assembly_name,
+    region: `${mapping.seq_region_name}:${leftStart}..${rightEnd}`,
+    regionSource,
+  }) : ""}`.replace(/;\s*$/, "");
 
   return {
     id: variation?.name || ncbi?.id || rsId,
@@ -1422,12 +1460,7 @@ async function fetchSnpFromEnsemblLive(rsId, flankSize) {
     variantType: ncbi?.variantType || (isSingleBaseAlleleSet(alleles, ncbi?.alleleSequenceByLabel) ? "snv" : "indel"),
     alleleFrequencies: remapAlleleFrequenciesForAnalysis(ncbi?.alleleFrequencies || null, analysisAlleles, ncbi),
     literature,
-    source: `${ncbiSource}${t("sourceEnsembl", {
-      alleles: (isIndel ? displayAlleles : displayedAlleles.length ? displayedAlleles : ncbi?.observedAlleles || alleles).join("/"),
-      assembly: mapping.assembly_name,
-      region: `${mapping.seq_region_name}:${leftStart}..${rightEnd}`,
-      regionSource,
-    })}`,
+    source: [variantSource, sequenceFallbackSource].filter(Boolean).join("; "),
     flankLeft: left,
     flankRight: right,
   };
@@ -1940,19 +1973,15 @@ async function fetchFunctionalRegion(mapping) {
 async function fetchEnsemblFeatures(chromosome, start, end, featureTypes) {
   const groups = await Promise.all(
     featureTypes.map(async (featureType) => {
-      try {
-        const features = await withSoftTimeout(
-          fetchJson(`${ENSEMBL_BASE_URL}/overlap/region/human/${chromosome}:${start}-${end}?feature=${featureType}`),
-          FEATURE_REMOTE_TIMEOUT_MS,
-          [],
-        );
-        if (!Array.isArray(features)) {
-          return [];
-        }
-        return features.map((feature) => ({ ...feature, requestedFeature: featureType }));
-      } catch {
-        return [];
+      const features = await withSoftTimeout(
+        fetchJson(`${ENSEMBL_BASE_URL}/overlap/region/human/${chromosome}:${start}-${end}?feature=${featureType}`),
+        FEATURE_REMOTE_TIMEOUT_MS,
+        null,
+      );
+      if (!Array.isArray(features)) {
+        throw new Error("Ensembl bölge anotasyonu zaman aşımına uğradı");
       }
+      return features.map((feature) => ({ ...feature, requestedFeature: featureType }));
     }),
   );
 
@@ -2130,7 +2159,7 @@ function promoterDistance(gene, position) {
   return position < tss && position >= Math.max(1, tss - PROMOTER_WINDOW_BP) ? tss - position : Infinity;
 }
 
-async function fetchJson(url) {
+async function fetchJson(url, timeoutMs = CRITICAL_REMOTE_TIMEOUT_MS) {
   const cacheKey = `json:${url}`;
   if (!requestCache.has(cacheKey)) {
     setBoundedCache(
@@ -2141,7 +2170,7 @@ async function fetchJson(url) {
           Accept: "application/json",
           "Content-Type": "application/json",
         },
-      }).then((response) => {
+      }, timeoutMs).then((response) => {
         if (!response.ok) {
           throw new Error(`Ensembl yanıtı başarısız: ${response.status}`);
         }

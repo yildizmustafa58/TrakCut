@@ -107,6 +107,11 @@ const server = http.createServer((request, response) => {
     return;
   }
 
+  if (request.url.startsWith("/api/ncbi/sequence/")) {
+    serveNcbiSequence(request, response);
+    return;
+  }
+
   if (request.url.startsWith("/api/pubmed/rs/")) {
     servePubmedRs(request, response);
     return;
@@ -469,20 +474,10 @@ async function serveNcbiRefsnp(request, response) {
       return;
     }
 
-    let alleleRequest = getCached(ncbiCache, rsNumber);
-    if (!alleleRequest) {
-      alleleRequest = fetchNcbiAlleleModel(rsNumber)
-        .catch((error) => {
-          deleteCached(ncbiCache, rsNumber);
-          throw error;
-        });
-      setCached(ncbiCache, rsNumber, alleleRequest);
-    }
     let alleleModel;
     try {
-      alleleModel = await alleleRequest;
+      alleleModel = await getLiveNcbiAlleleModel(rsNumber);
     } catch (error) {
-      deleteCached(ncbiCache, rsNumber);
       alleleModel = loadOfflineNcbiVariantModel(rsNumber);
       if (!alleleModel) {
         throw error;
@@ -497,6 +492,86 @@ async function serveNcbiRefsnp(request, response) {
   } catch (error) {
     response.writeHead(502, { ...securityHeaders, "Content-Type": "application/json; charset=utf-8" });
     response.end(JSON.stringify({ error: error.message }));
+  }
+}
+
+function getLiveNcbiAlleleModel(rsNumber) {
+  let alleleRequest = getCached(ncbiCache, rsNumber);
+  if (!alleleRequest) {
+    alleleRequest = fetchNcbiAlleleModel(rsNumber).catch((error) => {
+      deleteCached(ncbiCache, rsNumber);
+      throw error;
+    });
+    setCached(ncbiCache, rsNumber, alleleRequest);
+  }
+  return alleleRequest;
+}
+
+async function serveNcbiSequence(request, response) {
+  try {
+    const parsed = new URL(request.url, "http://localhost");
+    const match = /^\/api\/ncbi\/sequence\/rs(\d{1,12})$/i.exec(parsed.pathname);
+    const flankText = parsed.searchParams.get("flank");
+    const flank = Number(flankText);
+    if (!match || parsed.searchParams.size !== 1 || !/^\d{1,3}$/.test(flankText || "") || !Number.isInteger(flank) || flank < 18 || flank > 500) {
+      sendJson(request, response, 400, { error: "Invalid rsID or flank size" });
+      return;
+    }
+
+    const ncbi = await getLiveNcbiAlleleModel(match[1]);
+    const seqId = String(ncbi.seqId || "");
+    const position1 = Number(ncbi.position1);
+    const referenceSpan = Number(ncbi.referenceSpan);
+    if (!/^NC_\d+\.\d+$/.test(seqId) || !/^GRCh38(?:\.|$)/i.test(String(ncbi.assembly || "")) ||
+        !Number.isSafeInteger(position1) || position1 < 1 || !Number.isSafeInteger(referenceSpan) || referenceSpan < 0 || referenceSpan > 10000) {
+      throw new Error("NCBI GRCh38 chromosome placement is unavailable");
+    }
+
+    const leftStart = Math.max(1, position1 - flank);
+    const rightEnd = position1 + Math.max(referenceSpan, 1) - 1 + flank;
+    const efetchUrl = new URL(pubmedFetchBaseUrl);
+    efetchUrl.search = new URLSearchParams({
+      db: "nuccore",
+      id: seqId,
+      seq_start: String(leftStart),
+      seq_stop: String(rightEnd),
+      strand: "1",
+      rettype: "fasta",
+      retmode: "text",
+      tool: "TrakCut",
+      email: "myildiz@live.com",
+    }).toString();
+    let fasta;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        fasta = await fetchText(efetchUrl.toString(), 20000);
+        break;
+      } catch (error) {
+        if (attempt === 1) {
+          throw error;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+    }
+    const fastaLines = fasta.trim().split(/\r?\n/);
+    const seq = fastaLines[0]?.startsWith(">") ? fastaLines.slice(1).join("").toUpperCase() : "";
+    const referenceSequence = String(ncbi.referenceSequence || "").toUpperCase();
+    const referenceOffset = position1 - leftStart;
+    if (!/^[ACGTN]+$/.test(seq) || seq.length !== rightEnd - leftStart + 1 ||
+        (referenceSequence && seq.slice(referenceOffset, referenceOffset + referenceSpan) !== referenceSequence)) {
+      throw new Error("NCBI reference sequence did not match the rsID placement");
+    }
+
+    sendJson(request, response, 200, {
+      seq,
+      leftStart,
+      rightEnd,
+      seqId,
+      assembly: ncbi.assembly,
+      source: "NCBI RefSeq",
+    }, "public, max-age=3600");
+  } catch (error) {
+    sendJson(request, response, 502, { error: error.message });
   }
 }
 
@@ -1188,7 +1263,7 @@ function extractNearbyGene(text) {
   return "";
 }
 
-function fetchText(url) {
+function fetchText(url, timeoutMs = remoteTimeoutMs) {
   const client = url.startsWith("https:") ? https : http;
   return new Promise((resolve, reject) => {
     let body = "";
@@ -1237,7 +1312,7 @@ function fetchText(url) {
       })
       .on("error", (error) => fail(error));
 
-    remoteRequest.setTimeout(remoteTimeoutMs, () => {
+    remoteRequest.setTimeout(timeoutMs, () => {
       remoteRequest.destroy(new Error("Uzak servis zaman aşımına uğradı"));
     });
   });
