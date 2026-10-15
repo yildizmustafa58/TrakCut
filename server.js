@@ -548,7 +548,7 @@ async function serveNcbiPlacement(request, response) {
     return;
   }
   try {
-    sendJson(request, response, 200, await getNcbiPrimaryPlacement(match[1]), "public, max-age=3600");
+    sendJson(request, response, 200, await getNcbiPrimaryPlacement(match[1]), "no-store");
   } catch (error) {
     sendJson(request, response, 502, { error: error.message });
   }
@@ -948,41 +948,53 @@ function parseNcbiTopmedGlobalFrequencies(json) {
 }
 
 function parseNcbiStudyFrequencies(json, studyPattern, sourceLabel) {
-  const counts = new Map();
-  let total = 0;
+  const cohort = collectNcbiFrequencyCohorts(json)
+    .filter((entry) => studyPattern.test(entry.study))
+    .sort((a, b) => b.total - a.total || a.study.localeCompare(b.study))[0];
+  return cohort ? frequencyModelFromCohort(cohort, sourceLabel) : null;
+}
 
+function collectNcbiFrequencyCohorts(json) {
+  const cohorts = new Map();
   (json.primary_snapshot_data?.allele_annotations || []).forEach((annotation) => {
     (annotation.frequency || []).forEach((frequency) => {
       const study = String(frequency.study_name || frequency.study || "").trim();
+      const version = frequency.study_version;
+      const rowId = frequency.local_row_id;
       const allele = normalizeAlleleLabel(frequency.observation?.inserted_sequence);
-      const count = Number(frequency.allele_count || 0);
-      const entryTotal = Number(frequency.total_count || frequency.total || 0);
-
-      if (!studyPattern.test(study) || !allele || count < 0 || entryTotal <= 0) {
+      const count = Number(frequency.allele_count);
+      const total = Number(frequency.total_count ?? frequency.total);
+      if (!study || version == null || rowId == null || frequency.allele_count == null || !allele ||
+          !Number.isSafeInteger(count) || count < 0 ||
+          !Number.isSafeInteger(total) || total <= 0 || count > total) {
         return;
       }
-
-      counts.set(allele, Math.max(counts.get(allele) || 0, count));
-      total = Math.max(total, entryTotal);
+      const key = JSON.stringify([study, version, rowId, total]);
+      if (!cohorts.has(key)) {
+        cohorts.set(key, { study, version, rowId, total, counts: new Map(), invalid: false });
+      }
+      const cohort = cohorts.get(key);
+      if (cohort.counts.has(allele) && cohort.counts.get(allele) !== count) {
+        cohort.invalid = true;
+      }
+      cohort.counts.set(allele, count);
     });
   });
+  return [...cohorts.values()].filter((cohort) =>
+    !cohort.invalid && cohort.counts.size > 0 &&
+    [...cohort.counts.values()].reduce((sum, count) => sum + count, 0) <= cohort.total);
+}
 
-  if (!total || !counts.size) {
-    return null;
-  }
-
+function frequencyModelFromCohort(cohort, sourceLabel = `NCBI ${cohort.study}`) {
   const values = {};
-  counts.forEach((count, allele) => {
-    values[allele] = {
-      count,
-      total,
-      percent: (count / total) * 100,
-    };
+  cohort.counts.forEach((count, allele) => {
+    values[allele] = { count, total: cohort.total, percent: (count / cohort.total) * 100 };
   });
-
   return {
     source: sourceLabel,
-    total,
+    studyVersion: cohort.version,
+    total: cohort.total,
+    basis: "allele_count",
     values,
   };
 }
@@ -1007,7 +1019,7 @@ function parseNcbiAlfaTotalGlobalFrequencies(html) {
           return;
         }
         values[entry.allele] = {
-          count: Math.round(row.sampleSize * entry.ratio),
+          count: null,
           total: row.sampleSize,
           percent: entry.ratio * 100,
         };
@@ -1019,8 +1031,9 @@ function parseNcbiAlfaTotalGlobalFrequencies(html) {
   }
 
   return {
-    source: "NCBI Total Global",
+    source: "NCBI ALFA Total Global",
     total: maxSampleSize,
+    basis: "reported_ratio",
     values,
   };
 }
@@ -1066,57 +1079,19 @@ function cleanHtmlCell(text) {
 }
 
 function parseNcbiGlobalFrequencies(json) {
-  const studies = new Map();
-  (json.primary_snapshot_data?.allele_annotations || []).forEach((annotation) => {
-    (annotation.frequency || []).forEach((frequency) => {
-      const allele = normalizeAlleleLabel(frequency.observation?.inserted_sequence);
-      const count = Number(frequency.allele_count || 0);
-      if (!allele || count <= 0) {
-        return;
-      }
-
-      const study = String(frequency.study_name || frequency.study || "NCBI frequency").trim();
-      if (!studies.has(study)) {
-        studies.set(study, { source: study, counts: new Map(), explicitTotal: 0 });
-      }
-
-      const group = studies.get(study);
-      group.counts.set(allele, Math.max(group.counts.get(allele) || 0, count));
-      const total = Number(frequency.total_count || frequency.total || 0);
-      if (total > group.explicitTotal) {
-        group.explicitTotal = total;
-      }
-    });
-  });
-
-  const candidates = [...studies.values()]
-    .map((group) => {
-      const inferredTotal = [...group.counts.values()].reduce((sum, count) => sum + count, 0);
-      const total = group.explicitTotal || inferredTotal;
-      const values = {};
-      group.counts.forEach((count, allele) => {
-        values[allele] = {
-          count,
-          total,
-          percent: total > 0 ? (count / total) * 100 : null,
-        };
-      });
-      return {
-        source: group.source,
-        total,
-        values,
-        isTotal: isTotalFrequencySource(group.source),
-        score: frequencySourceScore(group.source, total, group.counts.size),
-      };
-    })
-    .filter((candidate) => candidate.total > 0 && Object.keys(candidate.values).length > 0)
+  const candidates = collectNcbiFrequencyCohorts(json)
+    .map((cohort) => ({
+      ...frequencyModelFromCohort(cohort),
+      isTotal: isTotalFrequencySource(cohort.study),
+      score: frequencySourceScore(cohort.study, cohort.total, cohort.counts.size),
+    }))
     .sort((a, b) =>
       Number(b.isTotal) - Number(a.isTotal) ||
       b.total - a.total ||
       b.score - a.score ||
       a.source.localeCompare(b.source));
 
-  return candidates[0] || { source: "", total: 0, values: {} };
+  return candidates[0] || null;
 }
 
 function isTotalFrequencySource(source) {
@@ -1498,4 +1473,6 @@ module.exports = {
   parseEmbossEnzymes,
   parseType2CommercialAvailability,
   parseSupplierCodes,
+  parseNcbiTopmedGlobalFrequencies,
+  parseNcbiGlobalFrequencies,
 };

@@ -1107,6 +1107,18 @@ dd {
   word-break: break-word;
 }
 
+#frequencyMeta {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+#frequencyMeta a {
+  color: var(--accent);
+  text-underline-offset: 2px;
+}
+
 .allele-frequency {
   display: inline-flex;
   gap: 4px;
@@ -1310,6 +1322,10 @@ td:nth-child(9),
 
 .design-row {
   cursor: pointer;
+}
+
+.enzyme-group-name {
+  overflow-wrap: anywhere;
 }
 
 .natural-group-row {

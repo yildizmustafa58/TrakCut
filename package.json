@@ -1,6 +1,6 @@
 {
   "name": "trakcut",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "description": "TrakCut SNP-RFLP design platform.",
   "private": true,
   "author": {
@@ -17,6 +17,7 @@
   "main": "electron/main.cjs",
   "scripts": {
     "start": "node server.js",
+    "test": "node --test",
     "desktop": "electron .",
     "dist": "electron-builder --win nsis --publish never"
   },

@@ -236,6 +236,7 @@ const translations = {
     gene: "Gen",
     region: "Bölge",
     alleles: "Alleller",
+    frequency: "Frekans",
     literature: "Literatür",
     context: "Bağlam",
     source: "Kaynak",
@@ -364,6 +365,11 @@ const translations = {
     frequencyMissing: "NCBI frekansı yok",
     frequencyRare: "NCBI frekansı <{threshold}%; düşük/nadir allel",
     frequencySource: "NCBI frekans kaynağı: {source}; {count}/{total}",
+    frequencySourceRatio: "NCBI frekans kaynağı: {source}; bildirilen oran; n={total}",
+    frequencyCountBasis: "allel sayımı",
+    frequencyRatioBasis: "bildirilen oran",
+    frequencyCohortNote: "Frekans seçilen çalışmanın örneklemine aittir; tüm toplumların oranı değildir.",
+    frequencyOpenNcbi: "NCBI kaydı",
     initialEmpty: "Analiz için SNP dizisi veya rsID girin.",
     noNatural: "Polimorfizmi ayıran doğal kesim bulunamadı. Uyumsuz primer tasarımı sekmesindeki yapay seçenekler değerlendirilebilir.",
     noOneBase: "Ticari 1 baz önerisi bulunamadı.",
@@ -423,6 +429,7 @@ const translations = {
     gene: "Gene",
     region: "Region",
     alleles: "Alleles",
+    frequency: "Frequency",
     literature: "Literature",
     context: "Context",
     source: "Source",
@@ -551,6 +558,11 @@ const translations = {
     frequencyMissing: "No NCBI frequency",
     frequencyRare: "NCBI frequency <{threshold}%; low/rare allele",
     frequencySource: "NCBI frequency source: {source}; {count}/{total}",
+    frequencySourceRatio: "NCBI frequency source: {source}; reported ratio; n={total}",
+    frequencyCountBasis: "allele counts",
+    frequencyRatioBasis: "reported ratio",
+    frequencyCohortNote: "This frequency describes the selected study cohort, not every population.",
+    frequencyOpenNcbi: "NCBI record",
     initialEmpty: "Enter an SNP sequence or rsID for analysis.",
     noNatural: "No natural polymorphism-discriminating digest was found. Artificial options in the mismatch design tabs can be evaluated.",
     noOneBase: "No commercial 1-base candidate was found.",
@@ -675,6 +687,7 @@ function applyLanguage() {
   setTextForMeta("geneName", t("gene"));
   setTextForMeta("regionName", t("region"));
   setTextForMeta("alleles", t("alleles"));
+  setTextForMeta("frequencyMeta", t("frequency"));
   setTextForMeta("literatureName", t("literature"));
   setTextForMeta("contextLength", t("context"));
   setTextForMeta(null, t("source"), "#sourceToggle");
@@ -1333,7 +1346,11 @@ async function fetchSnpFromEnsemblLive(rsId, flankSize) {
     withSoftTimeout(fetchJson(`/api/ncbi/placement/${rsId}`, 20000).catch(() => null), 15000, null),
     fetchJson(`${ENSEMBL_BASE_URL}/variation/human/${rsId}?`).catch(() => null),
   ]);
-  const ncbi = fullNcbi || fastNcbiPlacement;
+  const fullNcbiIsOffline = /offline/i.test(String(fullNcbi?.source || ""));
+  const preferredNcbi = fullNcbiIsOffline ? fastNcbiPlacement || fullNcbi : fullNcbi || fastNcbiPlacement;
+  const ncbi = preferredNcbi && !preferredNcbi.alleleFrequencies && fastNcbiPlacement?.alleleFrequencies
+    ? { ...preferredNcbi, alleleFrequencies: fastNcbiPlacement.alleleFrequencies }
+    : preferredNcbi;
   const ensemblMapping = chooseBestMapping(variation?.mappings || [], ncbi);
   const mapping = ensemblMapping || mappingFromNcbi(ncbi);
 
@@ -1401,6 +1418,7 @@ async function fetchSnpFromEnsemblLive(rsId, flankSize) {
   // Sequence coordinates and alleles must come from the same placement. A late
   // NCBI response may differ from Ensembl's span (notably for insertions).
   const resolvedNcbi = sequenceResult.placement || ncbi;
+  const frequencyModel = resolvedNcbi?.alleleFrequencies || ncbi?.alleleFrequencies || null;
   const displayedAlleles = parseAlleles(mapping.allele_string);
   const isIndel = resolvedNcbi?.variantType === "indel";
   const ncbiObservedAlleles = !isIndel && resolvedNcbi?.observedAlleles?.length ? resolvedNcbi.observedAlleles : null;
@@ -1461,7 +1479,7 @@ async function fetchSnpFromEnsemblLive(rsId, flankSize) {
     alleleSequenceByLabel: resolvedNcbi?.alleleSequenceByLabel || buildAlleleSequenceByLabel(alleles),
     referenceSpan,
     variantType: resolvedNcbi?.variantType || (isSingleBaseAlleleSet(alleles, resolvedNcbi?.alleleSequenceByLabel) ? "snv" : "indel"),
-    alleleFrequencies: remapAlleleFrequenciesForAnalysis(resolvedNcbi?.alleleFrequencies || null, analysisAlleles, resolvedNcbi),
+    alleleFrequencies: remapAlleleFrequenciesForAnalysis(frequencyModel, analysisAlleles, resolvedNcbi),
     literature,
     source: [variantSource, sequenceFallbackSource].filter(Boolean).join("; "),
     flankLeft: left,
@@ -1499,92 +1517,86 @@ function remapAlleleFrequenciesForAnalysis(frequencyModel, analysisAlleles, ncbi
     return frequencyModel;
   }
   const directValues = {};
-  const usedSourceAlleles = new Set();
   const sourceEntries = Object.entries(frequencyModel.values)
     .map(([allele, value]) => [normalizeAlleleLabel(allele), value])
-    .filter(([allele, value]) => allele && value);
+    .filter(([allele, value]) => allele && isValidFrequencyEntry(value));
 
   sourceEntries.forEach(([allele, value]) => {
     if (analysisAlleles.includes(allele)) {
       directValues[allele] = value;
-      usedSourceAlleles.add(allele);
     }
   });
 
   if (ncbi?.variantType !== "indel") {
     return {
       ...frequencyModel,
-      values: Object.keys(directValues).length ? directValues : frequencyModel.values,
+      values: directValues,
     };
   }
 
   const values = { ...directValues };
-  sourceEntries.forEach(([allele, value]) => {
-    if (usedSourceAlleles.has(allele)) {
-      return;
-    }
-    const target = bestIndelFrequencyTarget(allele, analysisAlleles, ncbi, values);
-    if (target && !values[target]) {
-      values[target] = value;
-      usedSourceAlleles.add(allele);
-    }
-  });
-
-  const unmapped = sourceEntries
-    .filter(([allele]) => !usedSourceAlleles.has(allele))
-    .map(([, value]) => value)
-    .sort((a, b) => Number(b.count || 0) - Number(a.count || 0));
-  analysisAlleles.forEach((allele) => {
-    if (!values[allele] && unmapped.length) {
-      values[allele] = unmapped.shift();
-    }
+  const alignedValues = alignIndelFrequencyValues(sourceEntries, analysisAlleles);
+  Object.entries(alignedValues || {}).forEach(([allele, value]) => {
+    if (!values[allele]) values[allele] = value;
   });
 
   return {
     ...frequencyModel,
-    values: Object.keys(values).length ? values : frequencyModel.values,
+    values,
   };
 }
 
-function bestIndelFrequencyTarget(allele, analysisAlleles, ncbi, assignedValues) {
-  if (analysisAlleles.includes(allele) && !assignedValues[allele]) {
-    return allele;
-  }
+function alignIndelFrequencyValues(sourceEntries, analysisAlleles) {
+  // dbSNP and the analysis placement may differ by a common anchor base.
+  // Require an exact one-to-one sequence match after removing that anchor;
+  // lengths alone are not evidence that the frequencies belong to an allele.
+  if (sourceEntries.length < 2 || sourceEntries.length !== analysisAlleles.length) return null;
+  const sourceSequences = sourceEntries.map(([allele]) => alleleSequenceValueFromLabel(allele));
+  const targetSequences = analysisAlleles.map(alleleSequenceValueFromLabel);
+  const offset = Math.min(...targetSequences.map((sequence) => sequence.length)) -
+    Math.min(...sourceSequences.map((sequence) => sequence.length));
+  if (offset === 0) return null;
 
-  const reference = normalizeAlleleLabel(ncbi?.reference || analysisAlleles[0]);
-  if (allele === "DEL" && reference && analysisAlleles.includes(reference) && !analysisAlleles.includes("DEL")) {
-    return reference;
+  for (const edge of ["prefix", "suffix"]) {
+    const longer = offset > 0 ? targetSequences : sourceSequences;
+    const anchorLength = Math.abs(offset);
+    const anchor = edge === "prefix"
+      ? longer[0].slice(0, anchorLength)
+      : longer[0].slice(-anchorLength);
+    if (!anchor || !longer.every((sequence) =>
+      edge === "prefix" ? sequence.startsWith(anchor) : sequence.endsWith(anchor))) continue;
+    const trim = (sequence) => edge === "prefix"
+      ? sequence.slice(anchorLength)
+      : sequence.slice(0, -anchorLength);
+    const normalizedSources = offset < 0 ? sourceSequences.map(trim) : sourceSequences;
+    const normalizedTargets = offset > 0 ? targetSequences.map(trim) : targetSequences;
+    const values = {};
+    const usedTargets = new Set();
+    let valid = true;
+    sourceEntries.forEach(([, value], index) => {
+      const matches = normalizedTargets
+        .map((sequence, targetIndex) => sequence === normalizedSources[index] ? targetIndex : -1)
+        .filter((targetIndex) => targetIndex >= 0);
+      if (matches.length !== 1 || usedTargets.has(matches[0])) {
+        valid = false;
+        return;
+      }
+      usedTargets.add(matches[0]);
+      values[analysisAlleles[matches[0]]] = value;
+    });
+    if (valid && usedTargets.size === analysisAlleles.length) return values;
   }
-
-  const sourceSequence = alleleSequenceValueFromLabel(allele);
-  if (!sourceSequence) {
-    return "";
-  }
-  const candidates = analysisAlleles
-    .filter((candidate) => candidate !== reference)
-    .map((candidate) => ({
-      allele: candidate,
-      sequence: alleleSequenceValueFromNcbi(ncbi, candidate),
-    }))
-    .filter((candidate) => candidate.sequence)
-    .filter((candidate) =>
-      candidate.sequence === sourceSequence ||
-      candidate.sequence.startsWith(sourceSequence) ||
-      candidate.sequence.endsWith(sourceSequence) ||
-      sourceSequence.startsWith(candidate.sequence) ||
-      sourceSequence.endsWith(candidate.sequence),
-    )
-    .sort((a, b) => b.sequence.length - a.sequence.length);
-
-  return candidates[0]?.allele || "";
+  return null;
 }
 
-function alleleSequenceValueFromNcbi(ncbi, allele) {
-  const label = normalizeAlleleLabel(allele);
-  if (ncbi?.alleleSequenceByLabel && Object.prototype.hasOwnProperty.call(ncbi.alleleSequenceByLabel, label)) {
-    return String(ncbi.alleleSequenceByLabel[label] || "").toUpperCase();
-  }
-  return alleleSequenceValueFromLabel(label);
+function isValidFrequencyEntry(entry) {
+  if (!entry || entry.percent == null || entry.total == null) return false;
+  const percent = Number(entry.percent);
+  const total = Number(entry.total);
+  const count = entry.count == null ? null : Number(entry.count);
+  return Number.isFinite(percent) && percent >= 0 && percent <= 100 &&
+    Number.isFinite(total) && total > 0 &&
+    (count === null || (Number.isFinite(count) && count >= 0 && count <= total));
 }
 
 function uniqueAlleleLabels(values) {
@@ -2714,6 +2726,7 @@ function buildPrioritizedDesigns(natural, engineered, maxChanges) {
       locusText: result.changes.some((change) => change.index <= 2) ? t("primerNear3") : t("primerInternal"),
       scoreText: `${result.score}/100`,
       supplierText: result.supplierText,
+      supplierCodes: result.supplierCodes || [],
       isomerClass: result.isomerClass,
       isomerText: result.isomerText,
       isomerTitle: result.isomerTitle,
@@ -2725,10 +2738,12 @@ function buildPrioritizedDesigns(natural, engineered, maxChanges) {
       enzymeMotif: result.targetMotif || result.motif,
     }));
 
+  const distinctEngineeredDesigns = collapseIsomerDesigns(engineeredDesigns);
+
   const naturalTop = naturalDesigns
     .sort((a, b) => (b.priority || 0) - (a.priority || 0) || a.enzyme.localeCompare(b.enzyme))
     .slice(0, 36);
-  const oneBaseTop = engineeredDesigns
+  const oneBaseTop = distinctEngineeredDesigns
     .filter((design) => design.changeCount === 1)
     .sort((a, b) =>
       (a.indelPriority || 0) - (b.indelPriority || 0) ||
@@ -2736,7 +2751,7 @@ function buildPrioritizedDesigns(natural, engineered, maxChanges) {
       scoreValue(b) - scoreValue(a),
     )
     .slice(0, 60);
-  const twoBaseTop = engineeredDesigns
+  const twoBaseTop = distinctEngineeredDesigns
     .filter((design) => design.changeCount === 2)
     .sort((a, b) =>
       (a.indelPriority || 0) - (b.indelPriority || 0) ||
@@ -2746,6 +2761,47 @@ function buildPrioritizedDesigns(natural, engineered, maxChanges) {
     .slice(0, maxChanges >= 2 ? 60 : 0);
 
   return [...naturalTop, ...oneBaseTop, ...twoBaseTop];
+}
+
+function collapseIsomerDesigns(designs) {
+  const enzymeByNameAndMotif = new Map(enzymes.map((enzyme) =>
+    [`${enzyme.name}\u0000${enzyme.motif}`, enzyme]));
+  const enzymeByName = new Map(enzymes.map((enzyme) => [enzyme.name, enzyme]));
+  const groups = new Map();
+  designs.forEach((design) => {
+    const enzyme = enzymeByNameAndMotif.get(`${design.enzyme}\u0000${design.enzymeMotif}`)
+      || enzymeByNameAndMotif.get(`${design.enzyme}\u0000${design.motif}`)
+      || enzymeByName.get(design.enzyme);
+    const reverseMotif = enzyme ? reverseComplementMotif(enzyme.motif) : "";
+    const orientation = enzyme && reverseMotif !== enzyme.motif && design.enzymeMotif === reverseMotif ? "-" : "+";
+    const cutOffset = enzyme
+      ? (orientation === "+" ? Number(enzyme.cut) + 1 : enzyme.motif.length - Number(enzyme.cut) - 1)
+      : design.enzyme;
+    const key = JSON.stringify([
+      enzyme ? canonicalMotif(enzyme.motif) : design.enzyme,
+      cutOffset,
+      design.allele,
+      design.locus,
+      design.motif,
+      design.changes.map((change) => [change.index, change.from, change.to]),
+    ]);
+    if (!groups.has(key)) {
+      groups.set(key, {
+        ...design,
+        enzymeNames: [design.enzyme],
+        supplierCodes: [...design.supplierCodes],
+      });
+      return;
+    }
+    const group = groups.get(key);
+    if (!group.enzymeNames.includes(design.enzyme)) group.enzymeNames.push(design.enzyme);
+    design.supplierCodes.forEach((code) => {
+      if (!group.supplierCodes.includes(code)) group.supplierCodes.push(code);
+    });
+    group.commercial ||= design.commercial;
+    group.priority = Math.max(group.priority, design.priority);
+  });
+  return [...groups.values()];
 }
 
 function findMotifPositions(sequence, motif) {
@@ -2899,17 +2955,17 @@ function alleleListHtml(alleles, frequencyModel) {
 function alleleWithFrequencyHtml(allele, frequencyModel) {
   const normalizedAllele = String(allele || "").toUpperCase();
   const entry = frequencyModel?.values?.[normalizedAllele];
-  const percent = Number(entry?.percent);
-  const hasFrequency = Number.isFinite(percent);
+  const hasFrequency = isValidFrequencyEntry(entry);
+  const percent = hasFrequency ? Number(entry.percent) : NaN;
   const isRare = hasFrequency && percent < RARE_ALLELE_PERCENT_THRESHOLD;
   const classes = ["allele-frequency"];
   if (!hasFrequency) classes.push("is-missing");
   if (isRare) classes.push("is-rare");
 
-  const percentLabel = hasFrequency ? formatFrequencyPercent(percent) : "-%";
+  const percentLabel = hasFrequency ? formatFrequencyPercent(percent) : "—";
   const title = hasFrequency
     ? [
-        t("frequencySource", {
+        t(entry.count == null ? "frequencySourceRatio" : "frequencySource", {
           source: frequencyModel.source || "NCBI",
           count: formatCount(entry.count),
           total: formatCount(entry.total),
@@ -2930,8 +2986,20 @@ function formatFrequencyPercent(percent) {
 }
 
 function formatCount(value) {
+  if (value == null || value === "") return "—";
   const number = Number(value);
-  return Number.isFinite(number) ? number.toLocaleString() : "—";
+  return Number.isFinite(number) ? number.toLocaleString(currentLanguage === "tr" ? "tr-TR" : "en-US") : "—";
+}
+
+function frequencyMetaHtml(snp) {
+  const model = snp?.alleleFrequencies;
+  const hasValues = Object.values(model?.values || {}).some(isValidFrequencyEntry);
+  if (!hasValues) return escapeHtml(t("frequencyMissing"));
+  const basis = model.basis === "reported_ratio" ? t("frequencyRatioBasis") : t("frequencyCountBasis");
+  const recordLink = /^rs\d{1,12}$/i.test(String(snp.id || ""))
+    ? ` · <a href="https://www.ncbi.nlm.nih.gov/snp/${encodeURIComponent(snp.id)}" target="_blank" rel="noopener noreferrer">${escapeHtml(t("frequencyOpenNcbi"))} ↗</a>`
+    : "";
+  return `<span title="${escapeHtml(t("frequencyCohortNote"))}">${escapeHtml(model.source || "NCBI dbSNP")} · n=${escapeHtml(formatCount(model.total))} · ${escapeHtml(basis)}</span>${recordLink}`;
 }
 
 function renderSnp(snp) {
@@ -2943,10 +3011,11 @@ function renderSnp(snp) {
   document.querySelector("#alleles").innerHTML = snp.referenceAllele
     ? t("alleleSummary", {
         display: alleleListHtml(snp.displayAlleles || snp.alleles, snp.alleleFrequencies),
-        reference: alleleWithFrequencyHtml(snp.referenceAllele, snp.alleleFrequencies),
-        alternate: alleleListHtml(snp.alternateAlleles || snp.alleles.slice(1), snp.alleleFrequencies),
+        reference: escapeHtml(snp.referenceAllele),
+        alternate: (snp.alternateAlleles || snp.alleles.slice(1)).map(escapeHtml).join(" / "),
       })
     : alleleListHtml(snp.alleles, snp.alleleFrequencies);
+  document.querySelector("#frequencyMeta").innerHTML = frequencyMetaHtml(snp);
   document.querySelector("#literatureName").textContent = literatureText(snp.literature);
   document.querySelector("#literatureName").title = literatureTitle(snp.literature);
   document.querySelector("#contextLength").textContent = t("sequenceContext", { count: referenceSequenceLength(snp) });
@@ -3149,8 +3218,8 @@ function resultTypeText(value) {
 }
 
 function alleleFrequencyPercent(allele, snp = currentState?.snp) {
-  const percent = Number(snp?.alleleFrequencies?.values?.[String(allele || "").toUpperCase()]?.percent);
-  return Number.isFinite(percent) ? percent : -Infinity;
+  const entry = snp?.alleleFrequencies?.values?.[String(allele || "").toUpperCase()];
+  return isValidFrequencyEntry(entry) ? Number(entry.percent) : -Infinity;
 }
 
 function compareByAlleleFrequency(left, right) {
@@ -3168,27 +3237,62 @@ function compareByAlleleFrequency(left, right) {
 }
 
 function groupNaturalResults(results) {
-  const groups = new Map();
+  const byEnzyme = new Map();
   results.forEach((result) => {
-    const key = [
-      result.enzyme,
-      result.motif,
-      result.isomerText || "",
-      result.supplierText || "",
-      result.supplierCodes?.join(",") || "",
-    ].join("|");
-    if (!groups.has(key)) {
-      groups.set(key, {
-        representative: result,
-        results: [],
+    const key = JSON.stringify([result.enzyme, result.motif]);
+    if (!byEnzyme.has(key)) byEnzyme.set(key, []);
+    byEnzyme.get(key).push(result);
+  });
+
+  const groups = new Map();
+  byEnzyme.forEach((enzymeResults) => {
+    // Isoschizomers are collapsed only when their allele-specific digest
+    // profiles agree. Recognition alone does not imply the same cut position.
+    const signature = JSON.stringify([
+      canonicalMotif(enzymeResults[0].motif),
+      enzymeResults.map((result) => [
+        result.allele,
+        result.motifPosition,
+        [...result.cutPositions].sort((a, b) => a - b),
+        [...result.cutCoordinates].sort((a, b) => a - b),
+        result.fragments,
+        result.matchedSegment,
+        result.type,
+      ]).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
+    ]);
+    if (!groups.has(signature)) {
+      groups.set(signature, {
+        representative: enzymeResults[0],
+        results: enzymeResults,
+        enzymeNames: [],
+        supplierCodes: new Set(),
+        commercial: false,
       });
     }
-    groups.get(key).results.push(result);
+    const group = groups.get(signature);
+    const enzyme = enzymeResults[0];
+    if (!group.enzymeNames.includes(enzyme.enzyme)) group.enzymeNames.push(enzyme.enzyme);
+    enzyme.supplierCodes?.forEach((code) => group.supplierCodes.add(code));
+    group.commercial ||= enzyme.commercial;
   });
+
   return [...groups.values()].map((group) => {
     group.results.sort(compareByAlleleFrequency);
     group.representative = group.results[0] || group.representative;
+    group.supplierCodes = [...group.supplierCodes];
     return group;
+  });
+}
+
+function groupedEnzymeLabel(result) {
+  return (result.enzymeNames?.length ? result.enzymeNames : [result.enzyme]).join(" / ");
+}
+
+function groupedIsomerBadge(result, enzymeNames) {
+  return isomerBadge({
+    ...result,
+    isomerText: enzymeNames.length > 1 ? `${enzymeNames.length} izoşizomer` : "Tekil",
+    isomerTitle: enzymeNames.join(" / "),
   });
 }
 
@@ -3203,7 +3307,7 @@ function naturalGroupClasses(group) {
 }
 
 function naturalGroupTitle(group) {
-  return [...new Set(group.results.flatMap((result) => [result.warningText, result.matchExplanation].filter(Boolean)))]
+  return [group.enzymeNames.join(" / "), ...new Set(group.results.flatMap((result) => [result.warningText, result.matchExplanation].filter(Boolean)))]
     .join("\n");
 }
 
@@ -3231,7 +3335,7 @@ function naturalGroupDetailHtml(group) {
       (result) => `<section class="allele-detail-card ${[result.warningClass, result.cutPaletteClass].filter(Boolean).join(" ")}">
         <div class="allele-detail-title">
           <span class="tag">${escapeHtml(t("allele", { allele: result.allele }))}</span>
-          <strong>${escapeHtml(result.enzyme)} ${escapeHtml(result.motif)}</strong>
+          <strong>${escapeHtml(group.enzymeNames.join(" / "))} ${escapeHtml(result.motif)}</strong>
         </div>
         <div class="detail-grid">
           <span><strong>${t("type")}</strong>${escapeHtml(resultTypeText(result.type))}${result.warningText ? `<span class="warning-chip">${t("extraCut")}</span>` : ""}</span>
@@ -3260,11 +3364,11 @@ function renderNatural(results) {
         const title = naturalGroupTitle(group);
         const detailId = `natural-detail-${index}`;
         return `<tr class="natural-group-row ${rowClass}" title="${escapeHtml(title)}" data-detail-id="${detailId}">
-        <td><strong>${escapeHtml(result.enzyme)}</strong>${group.results.length > 1 ? `<span class="group-count-chip">${group.results.length}</span>` : ""}</td>
+        <td><strong class="enzyme-group-name">${escapeHtml(group.enzymeNames.join(" / "))}</strong></td>
         <td>${escapeHtml(result.motif)}</td>
-        <td>${isomerBadge(result)}</td>
+        <td>${groupedIsomerBadge(result, group.enzymeNames)}</td>
         <td>${naturalGroupAllelesHtml(group)}</td>
-        <td>${supplierBadge(result)}</td>
+        <td>${supplierBadge({ ...result, commercial: group.commercial, supplierCodes: group.supplierCodes })}</td>
         <td title="${escapeHtml(title)}">${naturalGroupMatchHtml(group)}</td>
         <td><button class="detail-toggle" type="button" data-detail-id="${detailId}" aria-expanded="false">${t("open")}</button></td>
       </tr>
@@ -3359,7 +3463,7 @@ function engineeredCutSequenceMap(design, snp) {
 
   return `<div class="natural-cut-map engineered-cut-map">
     <div class="cut-map-head">
-      <strong>${escapeHtml(design.enzyme)} ${escapeHtml(enzyme.motif)}</strong>
+      <strong>${escapeHtml(groupedEnzymeLabel(design))} ${escapeHtml(enzyme.motif)}</strong>
       <span>${escapeHtml(t("allele", { allele: design.allele }))} | ${escapeHtml(design.changeText)}</span>
     </div>
     <div class="cut-map-legend">
@@ -3399,8 +3503,8 @@ function renderDesignGroup(selector, results, emptyMessage) {
         const detailId = `${selector.replace(/[^a-z0-9]/gi, "")}-detail-${index}`;
         const rowClass = [result.isomerClass || "", result.cutPaletteClass || ""].filter(Boolean).join(" ");
         return `<tr class="design-row ${escapeHtml(rowClass)}" data-design-id="${escapeHtml(result.id)}" data-detail-id="${escapeHtml(detailId)}">
-        <td><strong>${escapeHtml(result.enzyme)}</strong></td>
-        <td>${isomerBadge(result)}</td>
+        <td><strong class="enzyme-group-name">${escapeHtml(groupedEnzymeLabel(result))}</strong></td>
+        <td>${groupedIsomerBadge(result, result.enzymeNames || [result.enzyme])}</td>
         <td><span class="tag">${escapeHtml(result.allele)}</span></td>
         <td>${escapeHtml(result.changeCount)} ${escapeHtml(t("baseUnit"))}</td>
         <td>${escapeHtml(result.changeText)}</td>
