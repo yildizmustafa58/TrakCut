@@ -218,9 +218,9 @@ const translations = {
     heroSubtitle: "PCR-RFLP için SNP Analizi, Restriksiyon Enzimi Seçimi ve Uyumsuz Primer Tasarımı",
     heroDescription:
       "Platform; rsID veya SNP dizisi üzerinden doğal restriksiyon bölgelerini tanımlar, gerektiğinde uyumsuzluk tabanlı yapay kesim bölgeleri tasarlar ve oluşacak fragman profillerini in silico olarak simüle eder.",
-    inputLabel: "rsID veya SNP dizisi",
+    inputLabel: "rsID, yalnızca numara veya SNP dizisi",
     inputHelpAria: "Giriş örneği ve IUPAC kodları",
-    inputPlaceholder: "SNP dizisi veya rsID girin",
+    inputPlaceholder: "rs243865, 243865 veya SNP dizisi girin",
     analyze: "Analiz",
     ready: "Hazır",
     scanDepth: "Tarama derinliği",
@@ -411,9 +411,9 @@ const translations = {
     heroSubtitle: "SNP Analysis, Restriction Enzyme Selection and Mismatch Primer Design for PCR-RFLP",
     heroDescription:
       "The platform identifies natural restriction sites from an rsID or SNP sequence, designs mismatch-based artificial cut sites when needed, and simulates the expected in silico fragment profiles.",
-    inputLabel: "rsID or SNP sequence",
+    inputLabel: "rsID, number or SNP sequence",
     inputHelpAria: "Input example and IUPAC codes",
-    inputPlaceholder: "Enter SNP sequence or rsID",
+    inputPlaceholder: "Enter rs243865, 243865 or an SNP sequence",
     analyze: "Analyze",
     ready: "Ready",
     scanDepth: "Scan depth",
@@ -853,7 +853,7 @@ snpInput?.addEventListener("keydown", (event) => {
 
 form.addEventListener("submit", (event) => {
   event.preventDefault();
-  const input = snpInput.value.trim();
+  const input = normalizeSnpInput(snpInput.value);
   if (!input) {
     setStatus(t("emptyInput"));
     snpInput.focus();
@@ -869,6 +869,8 @@ form.addEventListener("submit", (event) => {
     snpInput.focus();
     return;
   }
+  snpInput.value = input;
+  resizeSnpInput();
   if (input) {
     const url = new URL(window.location.href);
     url.searchParams.set("rs", input);
@@ -930,7 +932,11 @@ document.querySelector("#inputHelpToggle")?.addEventListener("click", () => {
 });
 
 async function runAnalysis() {
-  const input = snpInput.value.trim();
+  const input = normalizeSnpInput(snpInput.value);
+  if (snpInput.value !== input) {
+    snpInput.value = input;
+    resizeSnpInput();
+  }
   if (!input) {
     resetAnalysisView();
     setStatus(t("emptyInput"));
@@ -1011,7 +1017,7 @@ function updateFlankSizeLabel() {
 }
 
 function isValidSnpInput(input) {
-  const value = input.trim();
+  const value = normalizeSnpInput(input);
   if (!value || value.length > MAX_SNP_INPUT_LENGTH) {
     return false;
   }
@@ -1022,10 +1028,18 @@ function isValidSnpInput(input) {
   return Boolean(match && parseAlleles(match[2]).length >= 2);
 }
 
+function normalizeSnpInput(input) {
+  const value = String(input || "").trim();
+  if (/^\d{1,12}$/.test(value)) {
+    return `rs${value}`;
+  }
+  return /^rs\d{1,12}$/i.test(value) ? value.toLowerCase() : value;
+}
+
 function normalizeSnpInputPaste(text) {
   const trimmed = text.trim();
-  if (/^rs\d+$/i.test(trimmed)) {
-    return trimmed;
+  if (/^(?:rs)?\d{1,12}$/i.test(trimmed)) {
+    return normalizeSnpInput(trimmed);
   }
 
   return text
@@ -1286,7 +1300,7 @@ function enzymeSourceText() {
 }
 
 async function parseSnpInput(input, flankSize) {
-  const normalized = input.toLowerCase();
+  const normalized = normalizeSnpInput(input).toLowerCase();
   if (/^rs\d{1,12}$/i.test(normalized)) {
     await ensureOfflineVariantCatalog();
     try {
@@ -3700,8 +3714,13 @@ function initializeFromUrl() {
   updateFlankSizeLabel();
   const rs = new URLSearchParams(window.location.search).get("rs");
   if (rs) {
-    const normalizedInput = rs.slice(0, MAX_SNP_INPUT_LENGTH);
+    const normalizedInput = normalizeSnpInput(rs.slice(0, MAX_SNP_INPUT_LENGTH));
     snpInput.value = normalizedInput;
+    if (normalizedInput !== rs && rs.length <= MAX_SNP_INPUT_LENGTH) {
+      const url = new URL(window.location.href);
+      url.searchParams.set("rs", normalizedInput);
+      window.history.replaceState({}, "", url);
+    }
     if (rs.length > MAX_SNP_INPUT_LENGTH) {
       setStatus(t("urlTrimmed", { count: MAX_SNP_INPUT_LENGTH }));
     }

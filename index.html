@@ -7,7 +7,7 @@
     <meta name="copyright" content="Copyright © 2026 Mustafa Yildiz. All rights reserved." />
     <meta name="application-owner" content="TrakCut is developed and maintained by Mustafa Yildiz, YıldızLab." />
     <title>TrakCut | SNP-RFLP Design Platform</title>
-    <link rel="stylesheet" href="styles.css?v=0.2.6-20261015a" />
+    <link rel="stylesheet" href="styles.css?v=0.2.7-20261015a" />
   </head>
   <body>
     <main class="app-shell">
@@ -28,14 +28,14 @@
         </div>
         <form class="query-panel" id="analysisForm">
           <div class="input-label-row">
-            <label for="snpInput">rsID or SNP sequence</label>
+            <label for="snpInput">rsID, number or SNP sequence</label>
             <button class="input-help-toggle" id="inputHelpToggle" type="button" aria-label="Input example and IUPAC codes">?</button>
           </div>
           <div class="query-row">
             <textarea
               id="snpInput"
               name="snpInput"
-              placeholder="Enter SNP sequence or rsID"
+              placeholder="Enter rs243865, 243865 or an SNP sequence"
               maxlength="1000"
               rows="1"
               autocomplete="off"
@@ -318,7 +318,7 @@
       </section>
     </div>
 
-    <script src="app.js?v=0.2.6-20261015a"></script>
+    <script src="app.js?v=0.2.7-20261015a"></script>
   </body>
 </html>
 

@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.2.6-0f766e">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.2.7-0f766e">
   <img alt="Node" src="https://img.shields.io/badge/node-%3E%3D20-2563eb">
   <img alt="Electron" src="https://img.shields.io/badge/desktop-Electron-7c3aed">
   <img alt="Publisher" src="https://img.shields.io/badge/publisher-Y%C4%B1ld%C4%B1zLab-f97316">
@@ -18,7 +18,7 @@
 
 ## What TrakCut Does
 
-TrakCut is a PCR-RFLP design platform for SNP and indel analysis. It accepts an rsID or a custom allele notation such as:
+TrakCut is a PCR-RFLP design platform for SNP and indel analysis. It accepts an rsID (`rs243865`), the numeric part alone (`243865`, automatically converted to `rs243865` when analyzed), or a custom allele notation such as:
 
 ```text
 ACCCCGGGGTCCCTTCGAGCCCAGC[C/G]TCGGGGCGAGCCAAGGGGTGTCCTT
@@ -69,7 +69,7 @@ npm run dist
 The Windows installer is written to:
 
 ```text
-release/TrakCut-Setup-0.2.6.exe
+release/TrakCut-Setup-0.2.7.exe
 ```
 
 ## GitHub + Render Deployment
@@ -115,8 +115,8 @@ In the interface, use the refresh icon beside the enzyme set selector. It update
 
 The desktop app can check a GitHub-hosted manifest from `About > Check for updates`.
 
-1. Create a GitHub Release such as `v0.2.6`.
-2. Upload `release/TrakCut-Setup-0.2.6.exe` to that release.
+1. Create a GitHub Release such as `v0.2.7`.
+2. Upload `release/TrakCut-Setup-0.2.7.exe` to that release.
 3. Copy `latest.example.json` to `latest.json`.
 4. Replace `downloadUrl` and `releaseUrl` with your real GitHub release URLs.
 5. Put the raw GitHub URL of `latest.json` into `package.json` under:
