@@ -1,7 +1,7 @@
 {
-  "version": "0.2.11",
-  "downloadUrl": "https://github.com/yildizmustafa58/TrakCut/releases/download/v0.2.11/TrakCut-Setup-0.2.11.exe",
-  "releaseUrl": "https://github.com/yildizmustafa58/TrakCut/releases/tag/v0.2.11",
+  "version": "0.2.12",
+  "downloadUrl": "https://github.com/yildizmustafa58/TrakCut/releases/download/v0.2.12/TrakCut-Setup-0.2.12.exe",
+  "releaseUrl": "https://github.com/yildizmustafa58/TrakCut/releases/tag/v0.2.12",
   "sha256": "REPLACE_WITH_64_CHARACTER_SHA256",
-  "notes": "Security hardening: reject malformed paths before filesystem access, enforce asset containment, and limit incomplete HTTP requests."
+  "notes": "Clear previous results on new or failed queries, distinguish missing variants from provider outages, refresh translated tooltips, localize percentages, and improve laptop/mobile layouts."
 }

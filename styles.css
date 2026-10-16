@@ -192,14 +192,11 @@ textarea {
 }
 
 .language-switch {
-  position: fixed;
-  top: 18px;
-  right: 24px;
-  z-index: 80;
+  position: static;
   display: inline-flex;
   gap: 4px;
   align-items: center;
-  margin: 0;
+  margin: 0 0 16px;
   border: 1px solid rgba(11, 79, 70, 0.18);
   border-radius: 999px;
   padding: 4px;
@@ -224,6 +221,21 @@ textarea {
 .language-switch button.active {
   color: #fff;
   background: linear-gradient(135deg, #087f8c, #0f6f4d);
+}
+
+.language-switch button:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+
+@media (min-width: 1700px) {
+  .language-switch {
+    position: fixed;
+    top: 18px;
+    right: 24px;
+    z-index: 80;
+    margin: 0;
+  }
 }
 
 .brand-logo {
@@ -420,6 +432,17 @@ textarea {
   font-family: var(--font-mono);
   font-variant-ligatures: none;
   overflow-y: hidden;
+}
+
+#snpInput[aria-invalid="true"] {
+  border: 2px solid #a8291c;
+  background: #fff8f6;
+  box-shadow: 0 0 0 3px rgba(168, 41, 28, 0.1);
+}
+
+#snpInput[aria-invalid="true"]:focus {
+  outline: 2px solid #a8291c;
+  outline-offset: 2px;
 }
 
 button {
@@ -832,7 +855,35 @@ button {
 }
 
 .status-line.status-error {
-  color: #b63f31;
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  border: 1px solid #e4a49c;
+  border-radius: 6px;
+  padding: 10px 12px;
+  color: #942519;
+  background: #fff2ef;
+}
+
+.status-line.status-error::before {
+  content: "!";
+  display: inline-grid;
+  flex: 0 0 20px;
+  place-items: center;
+  height: 20px;
+  border-radius: 50%;
+  color: #fff;
+  background: #a8291c;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.status-line.status-loading {
+  border-left: 3px solid var(--accent);
+  border-radius: 4px;
+  padding: 8px 12px;
+  color: #075b64;
+  background: #e9f6f5;
 }
 
 .secondary-action {
@@ -1202,6 +1253,12 @@ dd {
   border-color: #d6dfdd;
   color: var(--muted);
   background: #f5f8f7;
+}
+
+.region-unavailable {
+  border-color: #d4bb70;
+  color: #664b00;
+  background: #fff7dc;
 }
 
 .sequence-box {
@@ -1916,5 +1973,101 @@ td:nth-child(9),
   .tabs {
     display: grid;
     grid-template-columns: 1fr;
+  }
+
+  .tab-panel {
+    padding: 16px 12px;
+  }
+
+  .results .table-wrap {
+    overflow: visible;
+    border: 0;
+    background: transparent;
+  }
+
+  .result-table,
+  .result-table tbody {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    background: transparent;
+  }
+
+  .result-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .result-table tbody > tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    overflow: hidden;
+    margin-bottom: 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: #fff;
+  }
+
+  .result-table tbody > tr[hidden] {
+    display: none;
+  }
+
+  .result-table td {
+    display: block;
+    min-width: 0;
+    padding: 10px 12px;
+    overflow-wrap: anywhere;
+  }
+
+  .result-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 4px;
+    color: var(--muted);
+    font-family: var(--font-ui);
+    font-size: 12px;
+    font-weight: 800;
+    line-height: 1.3;
+  }
+
+  .result-table td:first-child,
+  .result-table td[colspan],
+  .result-table .natural-group-row td:nth-last-child(2),
+  .result-table .natural-group-row td:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .result-table .natural-group-row td:last-child,
+  .result-table .design-row td:last-child,
+  .result-table .detail-row td,
+  .result-table td[colspan] {
+    border-bottom: 0;
+  }
+
+  .result-table .detail-toggle {
+    min-height: 40px;
+    padding: 7px 14px;
+  }
+
+  .result-table .detail-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .result-table .natural-cut-map {
+    padding: 8px;
+  }
+
+  .result-table .isomer-badge {
+    max-width: 100%;
+    white-space: normal;
+  }
+
+  .result-table .detail-grid span {
+    max-width: 100%;
+    flex-wrap: wrap;
   }
 }

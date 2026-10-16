@@ -213,7 +213,7 @@ function applyApiRateLimit(request, response, requestPath) {
       "Cache-Control": "no-store",
       "Retry-After": String(retryAfterSeconds),
     });
-    response.end(JSON.stringify({ error: "İstek sınırına ulaşıldı. Daha sonra tekrar deneyin." }));
+    response.end(JSON.stringify({ error: "İstek sınırına ulaşıldı. Daha sonra tekrar deneyin.", code: "RATE_LIMITED" }));
     return false;
   } else {
     current.count += 1;
@@ -449,6 +449,50 @@ function sendApiError(request, response, status, error, operation, publicMessage
   sendJson(request, response, status, {
     ...extraPayload,
     error: publicMessage,
+  });
+}
+
+function createUpstreamError(message, code, details = {}) {
+  return Object.assign(new Error(message), details, { code });
+}
+
+function createUpstreamHttpError(targetUrl, status, body = "") {
+  const ncbiVariant = targetUrl.hostname === "api.ncbi.nlm.nih.gov" &&
+    /^\/variation\/v0\/refsnp\/\d{1,12}$/.test(targetUrl.pathname);
+  const ensemblVariant = targetUrl.hostname === "rest.ensembl.org" &&
+    /^\/variation\/human\/(rs\d{1,12})$/i.exec(targetUrl.pathname);
+  let variantNotFound = status === 404 && Boolean(ncbiVariant || ensemblVariant);
+
+  // Ensembl uses 400 for an unknown variant. Only its structured, exact
+  // rsID-specific response is evidence of absence; arbitrary 400s are failures.
+  if (status === 400 && ensemblVariant) {
+    try {
+      const payload = JSON.parse(body);
+      variantNotFound = typeof payload?.error === "string" &&
+        payload.error.trim().replace(/[.!]$/, "").toLowerCase() ===
+          `${ensemblVariant[1].toLowerCase()} not found for human`;
+    } catch {
+      // A malformed or gateway-generated error body is not a missing variant.
+    }
+  }
+
+  return createUpstreamError(
+    `Uzak servis yanıtı başarısız: ${targetUrl.hostname} ${status}`,
+    variantNotFound ? "VARIANT_NOT_FOUND" : "UPSTREAM_HTTP_ERROR",
+    { upstreamStatus: status },
+  );
+}
+
+function sendUpstreamApiError(request, response, error, operation, publicMessage) {
+  if (error?.code === "VARIANT_NOT_FOUND") {
+    sendApiError(request, response, 404, error, operation, "Bu rsID bulunamadı.", { code: "VARIANT_NOT_FOUND" });
+    return;
+  }
+  const busy = error?.code === "UPSTREAM_CAPACITY" ||
+    error?.upstreamStatus === 429 || error?.upstreamStatus === 503;
+  const timeout = ["UPSTREAM_TIMEOUT", "ETIMEDOUT", "ESOCKETTIMEDOUT"].includes(error?.code);
+  sendApiError(request, response, busy ? 503 : 502, error, operation, publicMessage, {
+    code: busy ? "UPSTREAM_BUSY" : timeout ? "UPSTREAM_TIMEOUT" : "UPSTREAM_UNAVAILABLE",
   });
 }
 
@@ -912,7 +956,7 @@ function saveCachedEnzymes(enzymes, sourceUrl) {
 async function serveNcbiRefsnp(request, response) {
   try {
     const rsNumber = request.url.split("/").pop()?.replace(/^rs/i, "");
-    if (!/^\d+$/.test(rsNumber || "")) {
+    if (!/^\d{1,12}$/.test(rsNumber || "")) {
       response.writeHead(400, { ...securityHeaders, "Content-Type": "application/json; charset=utf-8" });
       response.end(JSON.stringify({ error: "Invalid rsID" }));
       return;
@@ -922,6 +966,7 @@ async function serveNcbiRefsnp(request, response) {
     try {
       alleleModel = await getLiveNcbiAlleleModel(rsNumber);
     } catch (error) {
+      if (error?.code === "VARIANT_NOT_FOUND") throw error;
       alleleModel = loadOfflineNcbiVariantModel(rsNumber);
       if (!alleleModel) {
         throw error;
@@ -934,7 +979,7 @@ async function serveNcbiRefsnp(request, response) {
     });
     response.end(JSON.stringify(alleleModel));
   } catch (error) {
-    sendApiError(request, response, 502, error, "NCBI RefSNP lookup", "NCBI verisi şu anda alınamıyor.");
+    sendUpstreamApiError(request, response, error, "NCBI RefSNP lookup", "NCBI verisi şu anda alınamıyor. Lütfen tekrar deneyin.");
   }
 }
 
@@ -985,7 +1030,7 @@ async function serveNcbiPlacement(request, response) {
   try {
     sendJson(request, response, 200, await getNcbiPrimaryPlacement(match[1]), "no-store");
   } catch (error) {
-    sendApiError(request, response, 502, error, "NCBI placement lookup", "NCBI konum verisi şu anda alınamıyor.");
+    sendUpstreamApiError(request, response, error, "NCBI placement lookup", "NCBI konum verisi şu anda alınamıyor. Lütfen tekrar deneyin.");
   }
 }
 
@@ -1054,7 +1099,7 @@ async function serveNcbiSequence(request, response) {
       source: "NCBI RefSeq",
     }, "public, max-age=3600");
   } catch (error) {
-    sendApiError(request, response, 502, error, "NCBI sequence lookup", "NCBI dizisi şu anda alınamıyor.");
+    sendUpstreamApiError(request, response, error, "NCBI sequence lookup", "NCBI dizisi şu anda alınamıyor. Lütfen tekrar deneyin.");
   }
 }
 
@@ -1238,7 +1283,7 @@ async function serveEnsemblProxy(request, response) {
     const payload = await ensemblRequest;
     sendJson(request, response, 200, payload, "public, max-age=3600");
   } catch (error) {
-    sendApiError(request, response, 502, error, "Ensembl proxy", "Ensembl verisi şu anda alınamıyor.");
+    sendUpstreamApiError(request, response, error, "Ensembl proxy", "Ensembl verisi şu anda alınamıyor. Lütfen tekrar deneyin.");
   }
 }
 
@@ -1789,7 +1834,7 @@ function fetchText(url, timeoutMs = remoteTimeoutMs) {
   }
   const clientKey = requestContext.getStore()?.rateLimitAddress || "";
   if (!tryAcquireRemoteRequest(clientKey)) {
-    return Promise.reject(new Error("Uzak servis istek kapasitesine ulaşıldı"));
+    return Promise.reject(createUpstreamError("Uzak servis istek kapasitesine ulaşıldı", "UPSTREAM_CAPACITY"));
   }
 
   return new Promise((resolve, reject) => {
@@ -1827,7 +1872,28 @@ function fetchText(url, timeoutMs = remoteTimeoutMs) {
       remoteRequest = https
         .get(url, requestOptions, (remoteResponse) => {
           if (remoteResponse.statusCode < 200 || remoteResponse.statusCode >= 300) {
-            fail(new Error(`Uzak servis yanıtı başarısız: ${remoteResponse.statusCode}`), remoteResponse);
+            const status = remoteResponse.statusCode;
+            const needsErrorBody = status === 400 && targetUrl.hostname === "rest.ensembl.org" &&
+              /^\/variation\/human\/rs\d{1,12}$/i.test(targetUrl.pathname);
+            if (!needsErrorBody) {
+              fail(createUpstreamHttpError(targetUrl, status), remoteResponse);
+              return;
+            }
+            let errorBody = "";
+            let errorBytes = 0;
+            remoteResponse.setEncoding("utf8");
+            remoteResponse.on("data", (chunk) => {
+              errorBytes += Buffer.byteLength(chunk, "utf8");
+              if (errorBytes <= 8192) errorBody += chunk;
+              else {
+                // Error bodies are only needed to identify Ensembl's exact
+                // not-found response. Stop reading oversized gateway pages.
+                fail(createUpstreamHttpError(targetUrl, status));
+                remoteRequest.destroy();
+              }
+            });
+            remoteResponse.on("end", () => fail(createUpstreamHttpError(targetUrl, status, errorBody)));
+            remoteResponse.on("error", (error) => fail(error));
             return;
           }
 
@@ -1848,7 +1914,7 @@ function fetchText(url, timeoutMs = remoteTimeoutMs) {
         .on("error", (error) => fail(error));
 
       remoteRequest.setTimeout(timeoutMs, () => {
-        remoteRequest.destroy(new Error("Uzak servis zaman aşımına uğradı"));
+        remoteRequest.destroy(createUpstreamError("Uzak servis zaman aşımına uğradı", "UPSTREAM_TIMEOUT"));
       });
     } catch (error) {
       fail(error);

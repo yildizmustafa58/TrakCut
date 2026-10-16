@@ -1,0 +1,626 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const test = require("node:test");
+const vm = require("node:vm");
+
+// Exercise the real browser lifecycle without starting its DOM event handlers
+// or using live NCBI/Ensembl data. Deferred responses make request races repeatable.
+const source = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8");
+
+function appFunction(name) {
+  const match = new RegExp(`^(?:async )?function ${name}\\(`, "m").exec(source);
+  assert.ok(match, `${name} exists`);
+  const end = source.indexOf("\n}", match.index);
+  assert.ok(end > match.index, `${name} has a top-level closing brace`);
+  return source.slice(match.index, end + 2);
+}
+
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((ok, fail) => { resolve = ok; reject = fail; });
+  return { promise, resolve, reject };
+}
+
+function element() {
+  const classes = new Set();
+  return {
+    value: "",
+    textContent: "old result",
+    innerHTML: "old result",
+    title: "old tooltip",
+    className: "",
+    disabled: false,
+    hidden: false,
+    attributes: {},
+    classList: {
+      add: (...values) => values.forEach((value) => classes.add(value)),
+      remove: (...values) => values.forEach((value) => classes.delete(value)),
+      contains: (value) => classes.has(value),
+      toggle(value, active) {
+        const shouldAdd = active === undefined ? !classes.has(value) : active;
+        if (shouldAdd) classes.add(value);
+        else classes.delete(value);
+        return shouldAdd;
+      },
+    },
+    setAttribute(name, value) { this.attributes[name] = String(value); },
+    focus() { this.focused = true; },
+  };
+}
+
+const lifecycleFunctions = [
+  "runAnalysis", "setAnalysisBusy", "setAnalysisStatus", "renderAnalysisStatus",
+  "analysisErrorKey", "setStatus", "resetAnalysisView", "normalizeSnpInput",
+  "isValidSnpInput", "variantDisplayId",
+];
+
+function harness(extraFunctions = []) {
+  const nodes = new Map();
+  const node = (selector) => {
+    if (!nodes.has(selector)) nodes.set(selector, element());
+    return nodes.get(selector);
+  };
+  const calls = { gelCleared: 0, rendered: [], errors: [], timers: new Map(), nextTimerId: 0 };
+  node("#gelCanvas").getContext = () => ({ clearRect() { calls.gelCleared += 1; } });
+  node("#scanDepth").value = "1";
+  node("#enzymeSet").value = "common";
+  const context = vm.createContext({
+    currentLanguage: "tr",
+    currentState: { snp: { id: "rs1801133" }, enzymeCount: 30 },
+    selectedDesign: { id: "old-design" },
+    analysisRequestId: 0,
+    analysisStatus: { key: "ready", params: {}, tone: "" },
+    submitCompletionTimer: undefined,
+    submitButton: element(),
+    submitButtonLabel: element(),
+    snpInput: node("#snpInput"),
+    statusLine: node("#statusLine"),
+    MAX_SNP_INPUT_LENGTH: 10000,
+    enzymes: [{ name: "TestI", set: "common" }],
+    document: { querySelector: node },
+    console: { error: (error) => calls.errors.push(error) },
+    window: {
+      setTimeout(callback) { const id = ++calls.nextTimerId; calls.timers.set(id, callback); return id; },
+      clearTimeout(id) { calls.timers.delete(id); },
+    },
+    parseAlleles: (value) => value.split("/"),
+    resizeSnpInput() {},
+    getSelectedFlankSize: () => 20,
+    ensureEnzymeCatalog: async () => {},
+    withIsomerMetadata: (values) => values,
+    findNaturalRflp: () => [{ enzyme: "TestI" }],
+    findEngineeredCuts: () => [],
+    buildPrioritizedDesigns: () => [],
+    renderSnp(snp) { node("#snpTitle").textContent = snp.id; calls.rendered.push(snp.id); },
+    renderNatural(results) { node("#naturalResults").innerHTML = results.map((entry) => entry.enzyme).join(","); },
+    renderEngineered() {},
+    drawGel() {},
+    enzymeSourceText: () => "test catalog",
+  });
+  const translationsStart = source.indexOf("const translations = {");
+  const translationsEnd = source.indexOf("\nfunction t(", translationsStart);
+  assert.ok(translationsStart >= 0 && translationsEnd > translationsStart);
+  vm.runInContext([
+    source.slice(translationsStart, translationsEnd),
+    appFunction("t"),
+    ...[...new Set([...lifecycleFunctions, ...extraFunctions])].map(appFunction),
+  ].join("\n"), context);
+  context.snpInput.value = "rs243865";
+  return { context, node, calls };
+}
+
+function assertPreviousResultsCleared(h) {
+  assert.equal(h.context.currentState, null);
+  assert.equal(h.context.selectedDesign, null);
+  for (const selector of ["#snpTitle", "#geneName", "#alleles", "#literatureName", "#contextLength", "#sourceName"]) {
+    assert.equal(h.node(selector).textContent, "", `${selector} is cleared`);
+  }
+  assert.equal(h.node("#regionName").title, "");
+  assert.equal(h.node("#sequenceBox").innerHTML, "");
+  for (const selector of ["#naturalResults", "#oneBaseDesignResults", "#twoBaseDesignResults"]) {
+    assert.doesNotMatch(h.node(selector).innerHTML, /old result|TestI/);
+  }
+  assert.equal(h.node("#sourceDetail").hidden, true);
+  assert.ok(h.calls.gelCleared >= 1, "the previous virtual gel is cleared");
+}
+
+test("starting an analysis clears old SNP results, tables and gel while the response is pending", async () => {
+  const h = harness();
+  const pending = deferred();
+  h.context.parseSnpInput = () => pending.promise;
+  const work = h.context.runAnalysis();
+  assertPreviousResultsCleared(h);
+  assert.equal(h.context.analysisStatus.key, "analyzing");
+  assert.equal(h.context.submitButton.disabled, true);
+  assert.equal(h.context.submitButton.classList.contains("is-loading"), true);
+  assert.equal(h.node("#analysisWorkspace").attributes["aria-busy"], "true");
+  pending.resolve({ id: "rs243865" });
+  await work;
+  assert.equal(h.node("#snpTitle").textContent, "rs243865");
+  assert.equal(h.context.analysisStatus.key, "analyzed");
+  assert.equal(h.context.submitButton.disabled, false);
+  assert.equal(h.node("#analysisWorkspace").attributes["aria-busy"], "false");
+});
+
+test("empty, invalid and oversized queries clear previous scientific results", async (t) => {
+  for (const [input, key] of [["", "emptyInput"], ["xyz", "invalidInput"], ["r".repeat(10001), "maxInput"]]) {
+    await t.test(key, async () => {
+      const h = harness();
+      h.context.snpInput.value = input;
+      h.context.parseSnpInput = () => assert.fail("invalid input must not fetch a variant");
+      await h.context.runAnalysis();
+      assertPreviousResultsCleared(h);
+      assert.equal(h.context.analysisStatus.key, key);
+      assert.equal(h.context.analysisStatus.tone, "error");
+      assert.equal(h.context.snpInput.attributes["aria-invalid"], "true");
+      assert.equal(h.context.statusLine.classList.contains("status-error"), true);
+      assert.equal(h.context.submitButton.disabled, false);
+    });
+  }
+});
+
+test("an unavailable or missing variant leaves no previous results and uses a specific error status", async (t) => {
+  for (const [code, key] of [["VARIANT_NOT_FOUND", "variantNotFound"], ["NETWORK_FAILURE", "liveDataUnavailable"]]) {
+    await t.test(code, async () => {
+      const h = harness();
+      h.context.snpInput.value = "rs0";
+      h.context.parseSnpInput = async () => { throw Object.assign(new Error("internal details"), { code }); };
+      await h.context.runAnalysis();
+      assertPreviousResultsCleared(h);
+      assert.equal(h.context.analysisStatus.key, key);
+      assert.doesNotMatch(h.context.statusLine.textContent, /internal details/);
+      assert.equal(h.context.submitButton.disabled, false);
+      assert.equal(h.context.submitButton.classList.contains("is-loading"), false);
+    });
+  }
+});
+
+test("an old successful response cannot publish results or unlock a newer pending analysis", async () => {
+  const h = harness();
+  const oldResponse = deferred();
+  const latestResponse = deferred();
+  h.context.parseSnpInput = (input) => input === "rs243865" ? oldResponse.promise : latestResponse.promise;
+  const oldWork = h.context.runAnalysis();
+  h.context.snpInput.value = "rs1801133";
+  const latestWork = h.context.runAnalysis();
+  oldResponse.resolve({ id: "rs243865" });
+  await oldWork;
+  assertPreviousResultsCleared(h);
+  assert.deepEqual(h.calls.rendered, []);
+  assert.equal(h.context.analysisStatus.key, "analyzing");
+  assert.equal(h.context.submitButton.disabled, true);
+  assert.equal(h.node("#analysisWorkspace").attributes["aria-busy"], "true");
+  latestResponse.resolve({ id: "rs1801133" });
+  await latestWork;
+  assert.deepEqual(h.calls.rendered, ["rs1801133"]);
+  assert.equal(h.context.submitButton.disabled, false);
+});
+
+test("an old rejection cannot erase a newer success or replace its status and controls", async () => {
+  const h = harness();
+  const oldResponse = deferred();
+  h.context.parseSnpInput = (input) => input === "rs243865" ? oldResponse.promise : Promise.resolve({ id: input });
+  const oldWork = h.context.runAnalysis();
+  h.context.snpInput.value = "rs1801133";
+  await h.context.runAnalysis();
+  const latestStatus = h.context.statusLine.textContent;
+  oldResponse.reject(Object.assign(new Error("old request failed"), { code: "VARIANT_NOT_FOUND" }));
+  await oldWork;
+  assert.equal(h.context.currentState.snp.id, "rs1801133");
+  assert.equal(h.node("#snpTitle").textContent, "rs1801133");
+  assert.equal(h.context.statusLine.textContent, latestStatus);
+  assert.equal(h.context.analysisStatus.key, "analyzed");
+  assert.equal(h.context.submitButton.classList.contains("is-complete"), true);
+  assert.equal(h.context.snpInput.attributes["aria-invalid"], "false");
+});
+
+test("an invalid newer query also invalidates the pending previous analysis", async () => {
+  const h = harness();
+  const pending = deferred();
+  h.context.parseSnpInput = () => pending.promise;
+  const oldWork = h.context.runAnalysis();
+  h.context.snpInput.value = "xyz";
+  await h.context.runAnalysis();
+  pending.resolve({ id: "rs243865" });
+  await oldWork;
+  assertPreviousResultsCleared(h);
+  assert.deepEqual(h.calls.rendered, []);
+  assert.equal(h.context.analysisStatus.key, "invalidInput");
+  assert.equal(h.context.submitButton.disabled, false);
+  assert.equal(h.context.submitButton.classList.contains("is-complete"), false);
+});
+
+test("a stale enzyme-catalog completion cannot calculate or render the old variant", async () => {
+  const h = harness();
+  const catalog = deferred();
+  const latestResponse = deferred();
+  h.context.parseSnpInput = (input) => input === "rs243865" ? Promise.resolve({ id: input }) : latestResponse.promise;
+  h.context.ensureEnzymeCatalog = () => catalog.promise;
+  const oldWork = h.context.runAnalysis();
+  await Promise.resolve();
+  h.context.snpInput.value = "rs1801133";
+  const latestWork = h.context.runAnalysis();
+  catalog.resolve();
+  await oldWork;
+  assert.deepEqual(h.calls.rendered, []);
+  assert.equal(h.context.submitButton.disabled, true);
+  latestResponse.resolve({ id: "rs1801133" });
+  await latestWork;
+  assert.deepEqual(h.calls.rendered, ["rs1801133"]);
+});
+
+test("error categories distinguish nonexistent variants, unavailable services and invalid input", () => {
+  const { context } = harness();
+  for (const [code, key] of [
+    ["VARIANT_NOT_FOUND", "variantNotFound"], ["UPSTREAM_BUSY", "upstreamBusy"],
+    ["RATE_LIMITED", "upstreamBusy"], ["NO_GRCH38_MATCH", "noGrch38Match"],
+    ["ALLELES_UNAVAILABLE", "singleBaseAllelesMissing"], ["INVALID_INPUT", "invalidInput"],
+    ["NETWORK_FAILURE", "liveDataUnavailable"],
+  ]) assert.equal(context.analysisErrorKey({ code }), key);
+});
+
+test("status rerendering translates custom variants and retains error state", () => {
+  const { context } = harness();
+  context.currentState = { snp: { id: "custom", isCustom: true }, enzymeCount: 4 };
+  context.setAnalysisStatus("analyzed");
+  assert.match(context.statusLine.textContent, /Özel varyant/);
+  context.currentLanguage = "en";
+  context.renderAnalysisStatus();
+  assert.match(context.statusLine.textContent, /Custom variant/);
+  context.setAnalysisStatus("variantNotFound", { id: "rs0" }, "error");
+  context.currentLanguage = "tr";
+  context.renderAnalysisStatus();
+  assert.match(context.statusLine.textContent, /rs0/);
+  assert.equal(context.statusLine.classList.contains("status-error"), true);
+  assert.equal(context.snpInput.attributes["aria-invalid"], "true");
+});
+
+test("frequency percentages follow the current locale without changing their numerical meaning", () => {
+  const { context } = harness(["formatFrequencyPercent"]);
+  for (const [language, ordinary, uncommon, tiny] of [
+    ["tr", "%82,6", "%0,79", "<%0,01"], ["en", "82.6%", "0.79%", "<0.01%"],
+  ]) {
+    context.currentLanguage = language;
+    assert.equal(context.formatFrequencyPercent(82.6), ordinary);
+    assert.equal(context.formatFrequencyPercent(0.7851), uncommon);
+    assert.equal(context.formatFrequencyPercent(0.001), tiny);
+  }
+});
+
+test("the same literature region descriptor renders translated tooltip text after a language switch", () => {
+  const { context } = harness(["regionDetail", "regionLabel"]);
+  const region = {
+    tone: "promoter",
+    literatureNotation: "-1306 C>T",
+    baseRegion: {
+      tone: "intron",
+      detailKey: "intronDetail",
+      detailParams: { feature: "ENST00000219070" },
+    },
+  };
+  const original = JSON.stringify(region);
+  const tr = context.regionDetail(region);
+  assert.match(tr, /Literatürde -1306 C>T/);
+  assert.match(tr, /Ensembl sınıflaması: İntron/);
+  assert.match(tr, /ENST00000219070 gen\/transkript içinde/);
+  context.currentLanguage = "en";
+  const en = context.regionDetail(region);
+  assert.match(en, /Reported in the literature as -1306 C>T/);
+  assert.match(en, /Ensembl classification: Intron/);
+  assert.match(en, /ENST00000219070 within gene\/transcript/);
+  assert.equal(JSON.stringify(region), original, "changing display language does not alter biological annotations");
+});
+
+test("nested transcript notes and unavailable region tooltips use the current language", () => {
+  const { context } = harness(["regionDetail", "regionLabel"]);
+  const promoter = {
+    tone: "promoter", detailKey: "promoterDetail",
+    detailParams: { feature: "MMP2", distance: 1306 }, transcriptFeature: "ENST00000219070",
+  };
+  assert.match(context.regionDetail(promoter), /ayrıca ENST00000219070 transkript/);
+  const unavailable = { tone: "unavailable", detailKey: "regionFetchFailed" };
+  assert.equal(context.regionLabel(unavailable), "Bölge verisi alınamadı");
+  assert.match(context.regionDetail(unavailable), /geçici olarak alınamadı/);
+  context.currentLanguage = "en";
+  assert.match(context.regionDetail(promoter), /ENST00000219070 transcript/);
+  assert.equal(context.regionLabel(unavailable), "Region data unavailable");
+  assert.match(context.regionDetail(unavailable), /temporarily unavailable/);
+  const literature = { tone: "promoter", literatureNotation: "-1306 C>T", baseRegion: unavailable };
+  assert.match(context.regionDetail(literature), /Ensembl classification: Region data unavailable/);
+  assert.doesNotMatch(context.regionDetail(literature), /\{(?:feature|note|distance)\}/);
+});
+
+test("enzyme row warning tooltips are regenerated from cut data in the selected language", () => {
+  const { context } = harness(["resultWarningText", "naturalGroupTitle"]);
+  const result = { nonSnpCuts: [0, 27], sequenceLength: 81, matchExplanation: "N=A/C/G/T; A" };
+  const group = { enzymeNames: ["TestI", "TestII"], results: [result] };
+  const original = JSON.stringify(group);
+  const tr = context.naturalGroupTitle(group);
+  assert.match(tr, /Dikkat: bu enzim 81 bp pencerede SNP dışı 2/);
+  assert.match(tr, /\(1, 28\)/);
+  context.currentLanguage = "en";
+  const en = context.naturalGroupTitle(group);
+  assert.match(en, /Caution: this enzyme also cuts 2 non-SNP site\(s\) in the 81 bp window/);
+  assert.match(en, /TestI \/ TestII/);
+  assert.match(en, /N=A\/C\/G\/T; A/);
+  assert.equal(context.resultWarningText({ nonSnpCuts: [], sequenceLength: 81 }), "");
+  assert.equal(JSON.stringify(group), original, "localization does not recalculate or change cut positions");
+});
+
+test("incomplete region queries cannot turn missing annotations into an intergenic claim", async () => {
+  const { context } = harness(["fetchFunctionalRegion"]);
+  context.PROMOTER_WINDOW_BP = 2000;
+  let classified = 0;
+  context.classifyFunctionalRegion = () => { classified += 1; return { tone: "intergenic" }; };
+  context.fetchEnsemblFeatures = async (_chromosome, _start, _end, types) => ({
+    features: [], completedTypes: types.filter((type) => type !== "regulatory"),
+  });
+  const mapping = { start: 10000, seq_region_name: "1" };
+  const partial = await context.fetchFunctionalRegion(mapping);
+  assert.equal(partial.tone, "unavailable");
+  assert.equal(partial.detailKey, "regionFetchFailed");
+  assert.equal(classified, 0);
+  context.fetchEnsemblFeatures = async (_chromosome, _start, _end, types) => ({ features: [], completedTypes: types });
+  const complete = await context.fetchFunctionalRegion(mapping);
+  assert.equal(complete.tone, "intergenic");
+  assert.equal(classified, 1, "a complete empty response may be classified as intergenic");
+  context.fetchEnsemblFeatures = async () => { throw new Error("upstream unavailable"); };
+  const failed = await context.fetchFunctionalRegion(mapping);
+  assert.equal(failed.tone, "unavailable");
+  assert.equal(classified, 1);
+});
+
+test("a late catalog fallback does not overwrite a newer invalid query or successful analysis", async (t) => {
+  for (const newerInput of ["xyz", "rs1801133"]) {
+    await t.test(newerInput, async () => {
+      const h = harness(["ensureEnzymeCatalog"]);
+      const catalog = deferred();
+      const catalogStarted = deferred();
+      h.context.enzymeCatalogState = "local";
+      h.context.enzymeCatalogPromise = null;
+      h.context.starterEnzymes = [{ name: "TestI", set: "common" }];
+      h.context.restoreEnzymeCatalogFromStorage = () => false;
+      h.context.loadEnzymeCatalog = () => { catalogStarted.resolve(); return catalog.promise; };
+      h.context.parseSnpInput = async (input) => ({ id: input });
+      h.node("#enzymeSet").value = "all";
+      const oldWork = h.context.runAnalysis();
+      await catalogStarted.promise;
+      h.node("#enzymeSet").value = "common";
+      h.context.snpInput.value = newerInput;
+      await h.context.runAnalysis();
+      const status = h.context.statusLine.textContent;
+      const invalid = h.context.snpInput.attributes["aria-invalid"];
+      catalog.reject(new Error("late catalog failure"));
+      await oldWork;
+      assert.equal(h.context.statusLine.textContent, status);
+      assert.equal(h.context.snpInput.attributes["aria-invalid"], invalid);
+      assert.equal(h.context.submitButton.disabled, false);
+      assert.equal(h.context.analysisStatus.key, newerInput === "xyz" ? "invalidInput" : "analyzed");
+      if (newerInput === "xyz") assertPreviousResultsCleared(h);
+      else assert.equal(h.context.currentState.snp.id, newerInput);
+    });
+  }
+});
+
+function liveLookupHarness({ ncbiError = "VARIANT_NOT_FOUND", variation, variationError } = {}) {
+  const h = harness(["fetchSnpFromEnsemblLive", "analysisError"]);
+  Object.assign(h.context, {
+    OPTIONAL_REMOTE_TIMEOUT_MS: 20000,
+    GENE_REMOTE_TIMEOUT_MS: 20000,
+    REGION_REMOTE_TIMEOUT_MS: 20000,
+    ENSEMBL_BASE_URL: "/api/ensembl",
+    withSoftTimeout: (promise) => promise,
+    fetchNcbiAlleles: async () => { throw Object.assign(new Error(ncbiError), { code: ncbiError }); },
+    fetchJson: async (url) => {
+      if (url.startsWith("/api/ncbi/placement/")) throw Object.assign(new Error(ncbiError), { code: ncbiError });
+      if (variationError) throw Object.assign(new Error(variationError), { code: variationError });
+      return variation;
+    },
+    chooseBestMapping: (mappings) => mappings.find((mapping) => mapping.assembly_name === "GRCh38") || null,
+    mappingFromNcbi: () => null,
+    fetchText: async () => `${"A".repeat(20)}C${"G".repeat(20)}`,
+    fetchGeneName: async () => "TESTGENE",
+    fetchPubMedLiterature: async () => null,
+    fetchFunctionalRegion: async () => ({ tone: "coding", detailKey: "codingDetail", detailParams: { feature: "TESTGENE" } }),
+    buildAnalysisAlleles: (_ncbi, displayed) => displayed,
+    buildAlleleSequenceByLabel: (alleles) => Object.fromEntries(alleles.map((allele) => [allele, allele])),
+    isSingleBaseAlleleSet: () => true,
+    remapAlleleFrequenciesForAnalysis: (model) => model,
+    regionWithLiteratureContext: (region) => region,
+    displayAlleleText: (alleles) => (alleles || []).join("/"),
+  });
+  return h;
+}
+
+test("a confirmed Ensembl record without a GRCh38 placement is not reported missing because NCBI returned 404", async () => {
+  const { context } = liveLookupHarness({ variation: { name: "rs42", mappings: [] } });
+  await assert.rejects(context.fetchSnpFromEnsemblLive("rs42", 20), { code: "NO_GRCH38_MATCH" });
+});
+
+test("live lookup distinguishes confirmed absence, total network failure and service saturation", async (t) => {
+  for (const [ncbiError, variationError, expected] of [
+    ["VARIANT_NOT_FOUND", "VARIANT_NOT_FOUND", "VARIANT_NOT_FOUND"],
+    ["UPSTREAM_UNAVAILABLE", "UPSTREAM_UNAVAILABLE", "UPSTREAM_UNAVAILABLE"],
+    ["UPSTREAM_UNAVAILABLE", "UPSTREAM_BUSY", "UPSTREAM_BUSY"],
+  ]) {
+    await t.test(expected, async () => {
+      const { context } = liveLookupHarness({ ncbiError, variationError });
+      await assert.rejects(context.fetchSnpFromEnsemblLive("rs42", 20), { code: expected });
+    });
+  }
+});
+
+test("a successful Ensembl placement remains analyzable when NCBI reports a missing record", async () => {
+  const { context } = liveLookupHarness({ variation: {
+    name: "rs42",
+    mappings: [{ assembly_name: "GRCh38", seq_region_name: "1", start: 100, end: 100, allele_string: "C/T" }],
+  } });
+  const snp = await context.fetchSnpFromEnsemblLive("rs42", 20);
+  assert.equal(snp.id, "rs42");
+  assert.deepEqual([...snp.alleles], ["C", "T"]);
+  assert.equal(snp.flankLeft, "A".repeat(20));
+  assert.equal(snp.flankRight, "G".repeat(20));
+  assert.equal(snp.region.tone, "coding");
+});
+
+test("same-rsID retries fetch annotations again after unavailable regions, including literature overlays", async (t) => {
+  for (const region of [{ tone: "unavailable" }, { tone: "promoter", baseRegion: { tone: "unavailable" } }]) {
+    await t.test(region.tone, async () => {
+      const { context } = harness(["fetchSnpFromEnsembl"]);
+      context.snpResultCache = new Map();
+      context.setBoundedCache = (cache, key, value) => cache.set(key, value);
+      let fetches = 0;
+      context.fetchSnpFromEnsemblLive = async () => ({ id: "rs42", region: ++fetches === 1 ? region : { tone: "coding" } });
+      await context.fetchSnpFromEnsembl("rs42", 20);
+      assert.equal(context.snpResultCache.size, 0, "transient region failure is not cached");
+      const recovered = await context.fetchSnpFromEnsembl("rs42", 20);
+      assert.equal(recovered.region.tone, "coding");
+      await context.fetchSnpFromEnsembl("rs42", 20);
+      assert.equal(fetches, 2, "a complete result is reused normally");
+    });
+  }
+});
+
+test("source provenance descriptors and their region details translate at render time", () => {
+  const { context } = harness(["variantSourceText", "regionDetail", "regionLabel"]);
+  const snp = {
+    sourceParts: [{ key: "sourceEnsembl", params: { alleles: "C/T", assembly: "GRCh38", region: "1:80..120" }, includeRegion: true }],
+    region: { tone: "coding", detailKey: "codingDetail", detailParams: { feature: "TESTGENE" } },
+    usedOfflineFallback: true,
+  };
+  const before = JSON.stringify(snp);
+  const tr = context.variantSourceText(snp);
+  assert.match(tr, /Ensembl alelleri C\/T/);
+  assert.match(tr, /Bölge Ekzon \(CDS\): TESTGENE kodlayan ekzon içinde/);
+  assert.match(tr, /yerel yedek kullanıldı/);
+  context.currentLanguage = "en";
+  const en = context.variantSourceText(snp);
+  assert.match(en, /Ensembl alleles C\/T/);
+  assert.match(en, /Region Exon \(CDS\): TESTGENE within coding exon/);
+  assert.match(en, /local fallback used/);
+  assert.equal(JSON.stringify(snp), before);
+});
+
+function queueHarness(extraFunctions = []) {
+  const h = harness(["withRemoteRequestSlot", ...extraFunctions]);
+  h.context.MAX_BROWSER_REMOTE_REQUESTS = 3;
+  h.context.activeBrowserRemoteRequests = 0;
+  h.context.browserRemoteRequestQueue = [];
+  return h;
+}
+
+test("remote browser requests stay within three active tasks and queued tasks start in FIFO order", async () => {
+  const { context } = queueHarness();
+  const responses = Array.from({ length: 6 }, deferred);
+  const started = Array.from({ length: 6 }, deferred);
+  const order = [];
+  let active = 0;
+  let peak = 0;
+  const requests = responses.map((response, index) => context.withRemoteRequestSlot(() => {
+    order.push(index);
+    peak = Math.max(peak, ++active);
+    started[index].resolve();
+    return response.promise.finally(() => { active -= 1; });
+  }));
+  await started[2].promise;
+  assert.deepEqual(order, [0, 1, 2]);
+  assert.equal(context.activeBrowserRemoteRequests, 3);
+  assert.equal(context.browserRemoteRequestQueue.length, 3);
+  for (let index = 0; index < 3; index += 1) {
+    responses[index].resolve(index);
+    await started[index + 3].promise;
+    assert.deepEqual(order, Array.from({ length: index + 4 }, (_, position) => position));
+  }
+  responses.slice(3).forEach((response, index) => response.resolve(index + 3));
+  assert.deepEqual(await Promise.all(requests), [0, 1, 2, 3, 4, 5]);
+  assert.equal(peak, 3);
+  assert.equal(active, 0);
+  assert.equal(context.activeBrowserRemoteRequests, 0);
+  assert.equal(context.browserRemoteRequestQueue.length, 0);
+});
+
+test("synchronous throws and rejected remote tasks release slots so queued work can finish", async () => {
+  const { context } = queueHarness();
+  const held = deferred();
+  const fourthStarted = deferred();
+  const fifthStarted = deferred();
+  const requests = [
+    context.withRemoteRequestSlot(() => { throw new Error("synchronous failure"); }),
+    context.withRemoteRequestSlot(() => Promise.reject(new Error("asynchronous failure"))),
+    context.withRemoteRequestSlot(() => held.promise),
+    context.withRemoteRequestSlot(() => { fourthStarted.resolve(); return "fourth"; }),
+    context.withRemoteRequestSlot(() => { fifthStarted.resolve(); return "fifth"; }),
+  ];
+  const outcomes = Promise.allSettled(requests);
+  await Promise.all([fourthStarted.promise, fifthStarted.promise]);
+  held.resolve("held");
+  const results = await outcomes;
+  assert.deepEqual(results.map((result) => result.status), ["rejected", "rejected", "fulfilled", "fulfilled", "fulfilled"]);
+  assert.match(results[0].reason.message, /synchronous failure/);
+  assert.match(results[1].reason.message, /asynchronous failure/);
+  assert.equal(context.activeBrowserRemoteRequests, 0);
+  assert.equal(context.browserRemoteRequestQueue.length, 0);
+});
+
+test("queued fetches get no timeout until admitted and aborting a fetch releases its slot and timer", async () => {
+  const h = queueHarness(["fetchWithTimeout", "analysisError"]);
+  h.context.AbortController = AbortController;
+  h.context.CRITICAL_REMOTE_TIMEOUT_MS = 1000;
+  const responses = Array.from({ length: 4 }, deferred);
+  const started = Array.from({ length: 4 }, deferred);
+  const fetched = [];
+  const signals = [];
+  h.context.fetch = (url, options) => {
+    const index = Number(url.slice(1));
+    fetched.push(url);
+    signals[index] = options.signal;
+    options.signal.addEventListener("abort", () => responses[index].reject(options.signal.reason), { once: true });
+    started[index].resolve();
+    return responses[index].promise;
+  };
+  const requests = responses.map((_, index) => h.context.fetchWithTimeout(`/${index}`, {}, 1000));
+  const outcomes = Promise.allSettled(requests);
+  await started[2].promise;
+  assert.deepEqual(fetched, ["/0", "/1", "/2"]);
+  assert.equal(h.calls.timers.size, 3, "the queued fourth request has no running timeout");
+  assert.equal(h.context.browserRemoteRequestQueue.length, 1);
+  h.calls.timers.get(1)();
+  await started[3].promise;
+  assert.equal(signals[0].aborted, true);
+  assert.equal(signals[0].reason.code, "UPSTREAM_TIMEOUT");
+  assert.equal(h.calls.timers.has(1), false, "the aborted fetch timer was cleaned up");
+  assert.equal(h.calls.timers.size, 3, "the admitted fourth request now has its own timeout");
+  assert.deepEqual(fetched, ["/0", "/1", "/2", "/3"]);
+  responses.slice(1).forEach((response) => response.resolve({ ok: true }));
+  const results = await outcomes;
+  assert.equal(results[0].status, "rejected");
+  assert.equal(results[0].reason.code, "UPSTREAM_TIMEOUT");
+  assert.deepEqual(results.slice(1).map((result) => result.status), ["fulfilled", "fulfilled", "fulfilled"]);
+  assert.equal(h.calls.timers.size, 0);
+  assert.equal(h.context.activeBrowserRemoteRequests, 0);
+  assert.equal(h.context.browserRemoteRequestQueue.length, 0);
+});
+
+test("fetch timeouts and slots are cleaned up after synchronous and asynchronous fetch failures", async (t) => {
+  for (const synchronous of [true, false]) {
+    await t.test(synchronous ? "synchronous fetch throw" : "rejected fetch", async () => {
+      const h = queueHarness(["fetchWithTimeout", "analysisError"]);
+      h.context.AbortController = AbortController;
+      h.context.CRITICAL_REMOTE_TIMEOUT_MS = 1000;
+      h.context.fetch = () => {
+        const error = new Error("fetch failed");
+        if (synchronous) throw error;
+        return Promise.reject(error);
+      };
+      await assert.rejects(h.context.fetchWithTimeout("/failure"), /fetch failed/);
+      assert.equal(h.calls.timers.size, 0);
+      assert.equal(h.context.activeBrowserRemoteRequests, 0);
+      h.context.fetch = async () => ({ ok: true });
+      assert.equal((await h.context.fetchWithTimeout("/recovery")).ok, true);
+      assert.equal(h.calls.timers.size, 0);
+      assert.equal(h.context.activeBrowserRemoteRequests, 0);
+    });
+  }
+});

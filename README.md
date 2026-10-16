@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.2.11-0f766e">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.2.12-0f766e">
   <img alt="Node" src="https://img.shields.io/badge/node-%3E%3D24-2563eb">
   <img alt="Electron" src="https://img.shields.io/badge/desktop-Electron-7c3aed">
   <img alt="Publisher" src="https://img.shields.io/badge/publisher-Y%C4%B1ld%C4%B1zLab-f97316">
@@ -43,6 +43,9 @@ Restriction motifs are checked on both DNA strands, which is important because n
 - Commercial enzyme prioritization and isoschizomer grouping.
 - Extra cut warning inside the analyzed local sequence.
 - Turkish and English interface support.
+- New or failed queries clear previous results; missing variants and temporary provider outages have distinct messages.
+- Region annotations and enzyme warnings are translated when switching language; Turkish frequencies use local percent notation.
+- Responsive language controls and labeled mobile result cards keep details accessible on smaller screens.
 - Desktop build with YıldızLab publisher metadata and TrakCut desktop icon.
 - Render-ready Node.js web deployment.
 
@@ -75,7 +78,7 @@ GitHub Actions runs `npm test` for each push and pull request. Dependabot checks
 The Windows installer is written to:
 
 ```text
-release/TrakCut-Setup-0.2.11.exe
+release/TrakCut-Setup-0.2.12.exe
 ```
 
 ## GitHub + Render Deployment
@@ -127,14 +130,14 @@ In the interface, use the refresh icon beside the enzyme set selector. TrakCut o
 
 The desktop app can check a GitHub-hosted manifest from `About > Check for updates`.
 
-1. Create a GitHub Release such as `v0.2.11`.
-2. Upload the signed `release/TrakCut-Setup-0.2.11.exe` to that release.
+1. Create a GitHub Release such as `v0.2.12`.
+2. Upload the signed `release/TrakCut-Setup-0.2.12.exe` to that release.
 3. Copy `latest.example.json` to `latest.json`.
-4. Keep the manifest at `main/latest.json` in the `yildizmustafa58/TrakCut` repository. Its download and release page must both point to the matching `v0.2.11` release and `TrakCut-Setup-0.2.11.exe` installer; the checker rejects mismatched versions and filenames.
+4. Keep the manifest at `main/latest.json` in the `yildizmustafa58/TrakCut` repository. Its download and release page must both point to the matching `v0.2.12` release and `TrakCut-Setup-0.2.12.exe` installer; the checker rejects mismatched versions and filenames.
 5. Calculate the installer checksum and place its 64-character SHA-256 hex value in `sha256`:
 
 ```powershell
-Get-FileHash .\release\TrakCut-Setup-0.2.11.exe -Algorithm SHA256
+Get-FileHash .\release\TrakCut-Setup-0.2.12.exe -Algorithm SHA256
 ```
 
 6. Put the raw GitHub URL of `latest.json` into `package.json` under:
@@ -156,7 +159,7 @@ Run `npm run provenance` to create a uniquely named JSON record under `release/`
 For optional HMAC authentication, set `TRAKCUT_PROVENANCE_HMAC_KEY` to the base64 encoding of at least 32 cryptographically random bytes from your secret store. Keep this key outside the repository and application. Verify a saved record with:
 
 ```text
-npm run provenance -- --verify "release/TrakCut-Provenance-0.2.11-<record-id>.json"
+npm run provenance -- --verify "release/TrakCut-Provenance-0.2.12-<record-id>.json"
 ```
 
 The HMAC authenticates the recorded JSON to a holder of the same secret; it is not a public-key signature, an independent timestamp, or proof of authorship. The recorded UTC time is supplied by the build computer. Independent timestamping, DOI publication, signed Git commits, and formal registration are separate actions and are not performed by this script. Institutional or contractual rights must be established separately; the [official Turkish copyright office guidance](https://telifhaklari.ktb.gov.tr/TR-332392/istege-bagli-kayit-tescil-islemi-nedir.html) describes optional registration as a declarative record, not a grant of rights.
