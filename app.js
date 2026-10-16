@@ -293,6 +293,25 @@ const translations = {
     maxInput: "Maksimum {count} karakter girilebilir.",
     maxInputPaste: "Maksimum {count} karakter girilebilir; yapıştırılan metin kısaltıldı.",
     analyzing: "Analiz ediliyor...",
+    loadingVariant: "NCBI / Ensembl: varyant kaydı alınıyor...",
+    loadingContext: "NCBI / Ensembl: dizi ve bölge anotasyonu alınıyor...",
+    loadingEnzymes: "Enzim kataloğu hazırlanıyor...",
+    scanningEnzymes: "{count} enzim taranıyor...",
+    analysisProgress: "Analiz aşaması",
+    retryAnalysis: "Tekrar dene",
+    featuredTitle: "Öne çıkan hesaplamalı aday",
+    featuredNaturalBasis: "Ticari doğal adaylar; hedef aleldeki ek kesim sayısı, katalog önceliği ve ad sırasıyla karşılaştırıldı.",
+    featuredEngineeredBasis: "Ticari uyumsuzluk adayları; değişiklik sayısı, tasarım puanı ve katalog önceliğiyle karşılaştırıldı.",
+    featuredCaution: "Bu bir deneysel öneri değildir. Sonuçlar girilen dizi penceresine aittir; gerçek PCR ürünü, primerler ve enzim koşulları laboratuvarda doğrulanmalıdır.",
+    featuredSuppliers: "REBASE tedarik kodları",
+    featuredFragments: "Beklenen pencere fragmanları",
+    featuredAdditionalCuts: "Hedef alelde {count} ek kesim var; jel ayrımı ve küçük fragmanların görünürlüğünü kontrol edin.",
+    gelSimulationNote: "In silico dizi penceresi simülasyonu; deneysel jel veya doğrulanmış PCR amplikonu değildir.",
+    gelNoResults: "Jel için önce bir analiz yapın.",
+    gelUncut: "Kesilmemiş",
+    gelSchematicNote: "Bant göçü ve parlaklığı şematiktir; gerçek jel çözünürlüğü ve küçük fragman görünürlüğü modellenmez.",
+    downloadGel: "PNG olarak indir",
+    gelDownloadFailed: "Jel görseli oluşturulamadı; tekrar deneyin.",
     analyzed: "{id} analiz edildi; {count} enzim tarandı ({source})",
     analysisError: "Analiz sırasında hata oluştu",
     liveDataUnavailable: "NCBI/Ensembl verisi şu anda alınamadı. Servis veya bağlantı geçici olarak kullanılamıyor; lütfen tekrar deneyin.",
@@ -492,6 +511,25 @@ const translations = {
     maxInput: "A maximum of {count} characters can be entered.",
     maxInputPaste: "A maximum of {count} characters can be entered; pasted text was shortened.",
     analyzing: "Analyzing...",
+    loadingVariant: "NCBI / Ensembl: retrieving the variant record...",
+    loadingContext: "NCBI / Ensembl: retrieving sequence and region annotations...",
+    loadingEnzymes: "Preparing the enzyme catalog...",
+    scanningEnzymes: "Scanning {count} enzymes...",
+    analysisProgress: "Analysis stage",
+    retryAnalysis: "Try again",
+    featuredTitle: "Featured computational candidate",
+    featuredNaturalBasis: "Commercial natural candidates were compared by extra cuts in the target allele, catalog priority and enzyme name.",
+    featuredEngineeredBasis: "Commercial mismatch candidates were compared by change count, design score and catalog priority.",
+    featuredCaution: "Not an experimentally validated recommendation. Results describe the input sequence window; the actual PCR product, primers and enzyme conditions require laboratory validation.",
+    featuredSuppliers: "REBASE supplier codes",
+    featuredFragments: "Expected window fragments",
+    featuredAdditionalCuts: "There are {count} extra cuts in the target allele; check band separation and small-fragment visibility.",
+    gelSimulationNote: "In silico sequence-window simulation; not an experimental gel or a validated PCR amplicon.",
+    gelNoResults: "Run an analysis before viewing the gel.",
+    gelUncut: "Uncut",
+    gelSchematicNote: "Migration and brightness are schematic; actual gel resolution and small-fragment visibility are not modeled.",
+    downloadGel: "Download PNG",
+    gelDownloadFailed: "The gel image could not be generated; please try again.",
     analyzed: "{id} analyzed; {count} enzymes scanned ({source})",
     analysisError: "An error occurred during analysis",
     liveDataUnavailable: "NCBI/Ensembl data could not be retrieved. The service or connection is temporarily unavailable; please try again.",
@@ -662,6 +700,11 @@ function applyLanguage() {
   if (inputHelpToggle) inputHelpToggle.setAttribute("aria-label", t("inputHelpAria"));
   if (snpInput) snpInput.placeholder = t("inputPlaceholder");
   setText(".button-label", t("analyze"));
+  setText("#retryAnalysisButton", t("retryAnalysis"));
+  setText("#downloadGelButton", t("downloadGel"));
+  setText("#gelSimulationNote", `${t("gelSimulationNote")} ${t("gelSchematicNote")}`);
+  document.querySelector("#featuredCandidate")?.setAttribute("aria-label", t("featuredTitle"));
+  document.querySelector("#analysisProgress")?.setAttribute("aria-label", t("analysisProgress"));
   if (refreshEnzymesButton) {
     refreshEnzymesButton.title = t("refreshEnzymes");
     refreshEnzymesButton.setAttribute("aria-label", t("refreshEnzymes"));
@@ -746,8 +789,10 @@ function applyLanguage() {
     renderNatural(currentState.natural);
     renderEngineered(currentState.prioritized);
     drawGel(currentState);
+    renderFeaturedCandidate(currentState);
   } else {
     resetAnalysisView();
+    if (analysisStatus.tone === "loading") renderLoadingResults();
   }
   renderAnalysisStatus();
 }
@@ -809,6 +854,7 @@ function designTableHeaders() {
     t("thPrimerScore"),
     t("thSupply"),
     t("thEngineeredMotif"),
+      t("thDetail"),
   ];
 }
 
@@ -818,6 +864,48 @@ document.querySelectorAll("[data-language]").forEach((button) => {
     applyLanguage();
   });
 });
+
+document.querySelector("#retryAnalysisButton")?.addEventListener("click", () => {
+  if (typeof form.requestSubmit === "function") form.requestSubmit();
+  else runAnalysis();
+});
+
+document.querySelector("#featuredCandidate")?.addEventListener("click", (event) => {
+  if (!event.target.closest("[data-preview-candidate]") || !currentState) return;
+  selectedDesign = chooseFeaturedDesign(currentState);
+  drawGel(currentState);
+  document.querySelector("[data-tab='gel']")?.click();
+});
+
+document.querySelector("#downloadGelButton")?.addEventListener("click", downloadGel);
+
+async function downloadGel() {
+  const state = currentState;
+  if (!state) return;
+  try {
+    if (document.fonts) await document.fonts.ready;
+    if (state !== currentState) return;
+    const design = selectedDesign || chooseFeaturedDesign(state);
+    const exportLanguage = currentLanguage;
+    drawGel(state);
+    const canvas = document.querySelector("#gelCanvas");
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+    if (!blob) throw new Error("PNG encoding failed");
+    if (state !== currentState) return;
+    const name = `TrakCut-${state.snp.id}-${design?.enzyme || "uncut"}-${exportLanguage}`.replace(/[^a-z0-9_-]/gi, "-");
+    const link = document.createElement("a");
+    const objectUrl = URL.createObjectURL(blob);
+    link.href = objectUrl;
+    link.download = `${name}.png`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+  } catch (error) {
+    console.error(error);
+    setStatus(t("gelDownloadFailed"), "error");
+  }
+}
 
 flankSizeInput?.addEventListener("input", () => {
   if (flankSizeCustomInput) {
@@ -969,11 +1057,21 @@ async function runAnalysis() {
   setAnalysisStatus("analyzing", {}, "loading");
 
   try {
-    const snp = await parseSnpInput(input, flankSize);
+    const onProgress = (key, stage) => {
+      if (requestId === analysisRequestId) setAnalysisStatus(key, {}, "loading", stage);
+    };
+    const snp = await parseSnpInput(input, flankSize, onProgress);
     if (requestId !== analysisRequestId) return;
+    onProgress("loadingEnzymes", 3);
     await ensureEnzymeCatalog(enzymeSet);
     if (requestId !== analysisRequestId) return;
     const activeEnzymes = withIsomerMetadata(enzymes.filter((enzyme) => enzymeSet === "all" || enzyme.set === "common"));
+    setAnalysisStatus("scanningEnzymes", { count: activeEnzymes.length }, "loading", 4);
+    // Give the browser a paint opportunity before the synchronous motif scan.
+    if (window.requestAnimationFrame) {
+      await new Promise((resolve) => window.requestAnimationFrame(() => window.setTimeout(resolve, 0)));
+      if (requestId !== analysisRequestId) return;
+    }
     const natural = findNaturalRflp(snp, activeEnzymes);
     const engineered = findEngineeredCuts(snp, activeEnzymes, maxChanges);
     const prioritized = buildPrioritizedDesigns(natural, engineered, maxChanges);
@@ -983,7 +1081,8 @@ async function runAnalysis() {
     renderNatural(natural);
     renderEngineered(prioritized);
     drawGel(currentState);
-    setAnalysisStatus("analyzed");
+    renderFeaturedCandidate(currentState);
+    setAnalysisStatus("analyzed", {}, "success");
     submitButton.classList.add("is-complete");
     submitCompletionTimer = window.setTimeout(() => {
       submitButton.classList.remove("is-complete");
@@ -1006,10 +1105,18 @@ function setAnalysisBusy(busy) {
   submitButton.disabled = busy;
   submitButton.classList.toggle("is-loading", busy);
   document.querySelector("#analysisWorkspace")?.setAttribute("aria-busy", String(busy));
+  if (busy) renderLoadingResults();
 }
 
-function setAnalysisStatus(key, params = {}, tone = "") {
-  analysisStatus = { key, params, tone };
+function renderLoadingResults() {
+  for (const [selector, columns] of [["#naturalResults", 7], ["#oneBaseDesignResults", 10], ["#twoBaseDesignResults", 10]]) {
+    const body = document.querySelector(selector);
+    if (body) body.innerHTML = Array.from({ length: 3 }, () => `<tr class="loading-row" aria-hidden="true"><td colspan="${columns}"><span class="skeleton-bar"></span></td></tr>`).join("");
+  }
+}
+
+function setAnalysisStatus(key, params = {}, tone = "", stage = 1) {
+  analysisStatus = { key, params, tone, stage };
   renderAnalysisStatus();
 }
 
@@ -1020,6 +1127,16 @@ function renderAnalysisStatus() {
     : params;
   setStatus(t(key, values), tone);
   snpInput.setAttribute("aria-invalid", String(tone === "error"));
+  const retryable = tone === "error" && ["liveDataUnavailable", "upstreamBusy"].includes(key);
+  statusLine.classList.toggle("status-not-found", tone === "error" && key === "variantNotFound");
+  statusLine.classList.toggle("status-retryable", retryable);
+  const retry = document.querySelector("#retryAnalysisButton");
+  if (retry) retry.hidden = !retryable;
+  const progress = document.querySelector("#analysisProgress");
+  if (progress) {
+    progress.hidden = tone !== "loading";
+    progress.value = analysisStatus.stage || 1;
+  }
 }
 
 function analysisError(code) {
@@ -1366,12 +1483,12 @@ function enzymeSourceText() {
   return t("enzymeSourceLocal");
 }
 
-async function parseSnpInput(input, flankSize) {
+async function parseSnpInput(input, flankSize, onProgress = () => {}) {
   const normalized = normalizeSnpInput(input).toLowerCase();
   if (/^rs\d{1,12}$/i.test(normalized)) {
     await ensureOfflineVariantCatalog();
     try {
-      return await fetchSnpFromEnsembl(normalized, flankSize);
+      return await fetchSnpFromEnsembl(normalized, flankSize, onProgress);
     } catch (error) {
       if (snpDatabase[normalized] && error?.code !== "VARIANT_NOT_FOUND") {
         return {
@@ -1408,13 +1525,13 @@ async function parseSnpInput(input, flankSize) {
   };
 }
 
-async function fetchSnpFromEnsembl(rsId, flankSize) {
+async function fetchSnpFromEnsembl(rsId, flankSize, onProgress = () => {}) {
   const cacheKey = `${rsId.toLowerCase()}|${flankSize}`;
   if (snpResultCache.has(cacheKey)) {
     return snpResultCache.get(cacheKey);
   }
 
-  const request = fetchSnpFromEnsemblLive(rsId, flankSize).then((snp) => {
+  const request = fetchSnpFromEnsemblLive(rsId, flankSize, onProgress).then((snp) => {
     // Do not make a transient annotation failure permanent for same-rsID retries.
     if (snp.region?.tone === "unavailable" || snp.region?.baseRegion?.tone === "unavailable") {
       snpResultCache.delete(cacheKey);
@@ -1428,7 +1545,8 @@ async function fetchSnpFromEnsembl(rsId, flankSize) {
   return request;
 }
 
-async function fetchSnpFromEnsemblLive(rsId, flankSize) {
+async function fetchSnpFromEnsemblLive(rsId, flankSize, onProgress = () => {}) {
+  onProgress("loadingVariant", 1);
   const lookupErrors = [];
   const optionalLookup = (promise) => promise.catch((error) => {
     lookupErrors.push(error);
@@ -1461,6 +1579,7 @@ async function fetchSnpFromEnsemblLive(rsId, flankSize) {
     throw analysisError("NO_GRCH38_MATCH");
   }
 
+  onProgress("loadingContext", 2);
   const preliminaryStart = ncbi?.position1 || mapping.start;
   const preliminaryReferenceSpan = Number.isFinite(Number(ncbi?.referenceSpan))
     ? Math.max(0, Number(ncbi.referenceSpan))
@@ -2369,14 +2488,22 @@ async function fetchText(url, accept) {
 }
 
 function setStatus(message, tone = "") {
+  statusLine.setAttribute("role", tone === "error" ? "alert" : "status");
+  statusLine.setAttribute("aria-live", tone === "error" ? "assertive" : "polite");
   statusLine.textContent = message;
   statusLine.classList.toggle("status-error", tone === "error");
   statusLine.classList.toggle("status-loading", tone === "loading");
+  statusLine.classList.toggle("status-success", tone === "success");
+  statusLine.classList.remove("status-not-found", "status-retryable");
 }
 
 function resetAnalysisView() {
   currentState = null;
   selectedDesign = null;
+  const featured = document.querySelector("#featuredCandidate");
+  if (featured) { featured.hidden = true; featured.innerHTML = ""; }
+  const download = document.querySelector("#downloadGelButton");
+  if (download) download.disabled = true;
   document.querySelector("#snpTitle").textContent = "";
   document.querySelector("#geneName").textContent = "";
   document.querySelector("#geneName").title = "";
@@ -2394,9 +2521,13 @@ function resetAnalysisView() {
   document.querySelector("#sourceToggle").textContent = t("detail");
   document.querySelector("#sequenceBox").innerHTML = "";
   document.querySelector("#naturalResults").innerHTML = `<tr><td class="empty-row" colspan="7">${t("initialEmpty")}</td></tr>`;
-  document.querySelector("#oneBaseDesignResults").innerHTML = `<tr><td class="empty-row" colspan="9">${t("initialEmpty")}</td></tr>`;
-  document.querySelector("#twoBaseDesignResults").innerHTML = `<tr><td class="empty-row" colspan="9">${t("initialEmpty")}</td></tr>`;
+  document.querySelector("#oneBaseDesignResults").innerHTML = `<tr><td class="empty-row" colspan="10">${t("initialEmpty")}</td></tr>`;
+  document.querySelector("#twoBaseDesignResults").innerHTML = `<tr><td class="empty-row" colspan="10">${t("initialEmpty")}</td></tr>`;
   const canvas = document.querySelector("#gelCanvas");
+  if (canvas) {
+    canvas.textContent = "";
+    canvas.setAttribute("aria-label", t("virtualGel"));
+  }
   const ctx = canvas?.getContext("2d");
   if (ctx) {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -3477,6 +3608,52 @@ function naturalGroupMatchHtml(group) {
   return `${matches.length} ${t("thMatch").toLowerCase()}`;
 }
 
+function chooseFeaturedDesign(state) {
+  if (!state) return null;
+  const natural = (state.natural || []).filter((hit) => hit.commercial);
+  const extraCutsByEnzyme = new Map();
+  const keyFor = (hit) => `${hit.enzyme}\u0000${hit.motif}`;
+  natural.forEach((hit) => extraCutsByEnzyme.set(keyFor(hit),
+    Math.max(extraCutsByEnzyme.get(keyFor(hit)) || 0, hit.nonSnpCuts?.length || 0)));
+  const extraCuts = (hit) => extraCutsByEnzyme.get(keyFor(hit)) || 0;
+  const firstNatural = [...natural].sort((a, b) =>
+    extraCuts(a) - extraCuts(b) || (b.priority || 0) - (a.priority || 0) ||
+    a.enzyme.localeCompare(b.enzyme) || String(a.allele).localeCompare(String(b.allele)))[0];
+  if (firstNatural) return {
+    ...firstNatural, type: "natural", id: `featured-natural-${firstNatural.enzyme}`,
+    extraCutCount: extraCuts(firstNatural),
+  };
+  return [...(state.prioritized || [])].filter((design) => design.commercial && design.type === "engineered")
+    .sort((a, b) => a.changeCount - b.changeCount || scoreValue(b) - scoreValue(a) ||
+      (b.priority || 0) - (a.priority || 0) || a.enzyme.localeCompare(b.enzyme))[0] || null;
+}
+
+function renderFeaturedCandidate(state) {
+  const container = document.querySelector("#featuredCandidate");
+  if (!container) return;
+  const design = chooseFeaturedDesign(state);
+  const download = document.querySelector("#downloadGelButton");
+  if (download) download.disabled = !state;
+  container.hidden = !design;
+  if (!design) { container.innerHTML = ""; return; }
+  const fragments = state.snp.alleles.map((allele) => {
+    const bands = bandsForSelectedDesign(state.snp, allele, design, alleleSequenceLength(state.snp, allele), state);
+    return `<span><strong>${escapeHtml(t("allele", { allele }))}</strong>: ${escapeHtml(bands.join(" / "))} bp</span>`;
+  }).join("");
+  const enzymeNames = design.enzymeNames || [design.enzyme];
+  container.innerHTML = `<div class="candidate-head"><div><p class="eyebrow">${t("featuredTitle")}</p>
+    <h2 class="candidate-enzyme">${enzymeNamesHtml(enzymeNames)}</h2></div><span class="tag candidate-motif">${escapeHtml(design.motif)}</span></div>
+    <p class="candidate-basis">${t(design.type === "natural" ? "featuredNaturalBasis" : "featuredEngineeredBasis")}</p>
+    <dl class="candidate-details"><div><dt>${t("featuredSuppliers")}</dt><dd>${escapeHtml(design.supplierCodes?.join(" / ") || "—")}</dd></div>
+    <div><dt>${t("featuredFragments")}</dt><dd class="candidate-fragments">${fragments}</dd></div></dl>
+    ${design.extraCutCount ? `<p class="candidate-warning">${t("featuredAdditionalCuts", { count: design.extraCutCount })}</p>` : ""}
+    <p class="simulation-note">${t("featuredCaution")}</p><div class="candidate-actions"><button class="secondary-action" type="button" data-preview-candidate>${t("showVirtualGel")}</button></div>`;
+}
+
+function enzymeNamesHtml(names) {
+  return names.map((name) => `<span class="enzyme-name">${escapeHtml(name)}</span>`).join('<span class="enzyme-separator"> / </span>');
+}
+
 function naturalGroupDetailHtml(group) {
   return `<div class="allele-detail-stack">${group.results
     .map(
@@ -3512,7 +3689,7 @@ function renderNatural(results) {
         const title = naturalGroupTitle(group);
         const detailId = `natural-detail-${index}`;
         return `<tr class="natural-group-row ${rowClass}" title="${escapeHtml(title)}" data-detail-id="${detailId}">
-        <td><strong class="enzyme-group-name">${escapeHtml(group.enzymeNames.join(" / "))}</strong></td>
+        <td><strong class="enzyme-group-name">${enzymeNamesHtml(group.enzymeNames)}</strong></td>
         <td>${escapeHtml(result.motif)}</td>
         <td>${groupedIsomerBadge(result, group.enzymeNames)}</td>
         <td>${naturalGroupAllelesHtml(group)}</td>
@@ -3523,6 +3700,7 @@ function renderNatural(results) {
       <tr class="detail-row ${rowClass}" id="${detailId}" hidden>
         <td colspan="7">
           ${naturalGroupDetailHtml(group)}
+          <button class="detail-toggle natural-gel-button" type="button" data-natural-index="${index}">${t("showVirtualGel")}</button>
         </td>
       </tr>`;
       },
@@ -3550,9 +3728,20 @@ function renderNatural(results) {
   });
 
   body.querySelectorAll(".detail-toggle").forEach((button) => {
+    if (button.classList.contains("natural-gel-button")) return;
     button.addEventListener("click", (event) => {
       event.stopPropagation();
       toggleDetail(button.dataset.detailId, button);
+    });
+  });
+  body.querySelectorAll(".natural-gel-button").forEach((button) => {
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const group = groups[Number(button.dataset.naturalIndex)];
+      if (!group || !currentState) return;
+      selectedDesign = { ...group.representative, type: "natural", id: `natural-gel-${button.dataset.naturalIndex}` };
+      drawGel(currentState);
+      document.querySelector("[data-tab='gel']")?.click();
     });
   });
 }
@@ -3649,10 +3838,17 @@ function scoreValue(result) {
   return Number.parseInt(result.scoreText, 10) || 0;
 }
 
+function designLocusText(result) {
+  if (result.type === "engineered") {
+    return t(result.changes?.some((change) => change.index <= 2) ? "primerNear3" : "primerInternal");
+  }
+  return result.locusText || "";
+}
+
 function renderDesignGroup(selector, results, emptyMessage) {
   const body = document.querySelector(selector);
   if (!results.length) {
-    body.innerHTML = `<tr><td class="empty-row" colspan="9">${emptyMessage}</td></tr>`;
+    body.innerHTML = `<tr><td class="empty-row" colspan="10">${emptyMessage}</td></tr>`;
     return;
   }
 
@@ -3662,18 +3858,19 @@ function renderDesignGroup(selector, results, emptyMessage) {
         const detailId = `${selector.replace(/[^a-z0-9]/gi, "")}-detail-${index}`;
         const rowClass = [result.isomerClass || "", result.cutPaletteClass || ""].filter(Boolean).join(" ");
         return `<tr class="design-row ${escapeHtml(rowClass)}" data-design-id="${escapeHtml(result.id)}" data-detail-id="${escapeHtml(detailId)}">
-        <td><strong class="enzyme-group-name">${escapeHtml(groupedEnzymeLabel(result))}</strong></td>
+        <td><strong class="enzyme-group-name">${enzymeNamesHtml(result.enzymeNames || [result.enzyme])}</strong></td>
         <td>${groupedIsomerBadge(result, result.enzymeNames || [result.enzyme])}</td>
         <td><span class="tag">${escapeHtml(result.allele)}</span></td>
         <td>${escapeHtml(result.changeCount)} ${escapeHtml(t("baseUnit"))}</td>
         <td>${escapeHtml(result.changeText)}</td>
-        <td>${escapeHtml(result.locusText)}</td>
+        <td>${escapeHtml(designLocusText(result))}</td>
         <td>${escapeHtml(result.scoreText)}</td>
         <td>${supplierBadge(result)}</td>
         <td>${escapeHtml(result.motif)}</td>
+        <td><button class="detail-toggle design-detail-toggle" type="button" data-detail-id="${escapeHtml(detailId)}" aria-expanded="false">${t("open")}</button></td>
       </tr>
       <tr class="detail-row engineered-detail-row ${escapeHtml(rowClass)}" id="${escapeHtml(detailId)}" hidden>
-        <td colspan="9">
+        <td colspan="10">
           ${engineeredCutSequenceMap(result, currentState?.snp)}
           <button class="detail-toggle gel-detail-button" type="button" data-design-id="${escapeHtml(result.id)}">${t("showVirtualGel")}</button>
         </td>
@@ -3697,6 +3894,11 @@ function renderDesignGroup(selector, results, emptyMessage) {
       return;
     }
     detailRow.hidden = !detailRow.hidden;
+    const button = row.querySelector(".design-detail-toggle");
+    if (button) {
+      button.textContent = detailRow.hidden ? t("open") : t("close");
+      button.setAttribute("aria-expanded", String(!detailRow.hidden));
+    }
   };
 
   body.querySelectorAll(".design-row").forEach((row) => {
@@ -3720,6 +3922,14 @@ function renderDesignGroup(selector, results, emptyMessage) {
       }
     });
   });
+  body.querySelectorAll(".design-detail-toggle").forEach((button) => {
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const row = button.closest(".design-row");
+      const design = currentState?.prioritized.find((item) => item.id === row?.dataset.designId);
+      if (design) { selectDesign(design, row); toggleDetail(row); }
+    });
+  });
 }
 
 function supplierText(enzyme) {
@@ -3739,82 +3949,141 @@ function supplierBadge(result) {
 
 function drawGel(state) {
   const canvas = document.querySelector("#gelCanvas");
+  if (!canvas) {
+    return;
+  }
   const ctx = canvas.getContext("2d");
-  const width = canvas.width;
-  const height = canvas.height;
+  if (!ctx) {
+    return;
+  }
+  const design = state?.snp ? selectedDesign || chooseFeaturedDesign(state) : null;
+  const lanes = buildGelLanes(state, design);
+  const maximumLabels = Math.max(1, ...lanes.map((lane) => new Set(lane.bands).size));
+  const width = Math.max(920, lanes.length * 192 + 80);
+  const height = Math.max(560, maximumLabels * 20 + 230);
+  canvas.width = width;
+  canvas.height = height;
+  const title = design ? t("gelTitleSelected", { enzyme: design.enzyme }) : t("gelTitleDefault");
+  const variant = state?.snp ? variantDisplayId(state.snp) : "";
+  const note = t("gelSimulationNote");
+  const schematic = t("gelSchematicNote");
+  const description = lanes.map((lane) => `${lane.label}: ${lane.bands.join(" / ")} bp`).join("; ");
+  canvas.setAttribute("aria-label", [title, variant, note, schematic, description].filter(Boolean).join(". "));
+  canvas.textContent = [title, variant, note, schematic, description].filter(Boolean).join(". ");
   ctx.clearRect(0, 0, width, height);
-  ctx.fillStyle = "#141817";
+  ctx.fillStyle = "#151c20";
   ctx.fillRect(0, 0, width, height);
-
-  const lanes = buildGelLanes(state);
-
-  ctx.fillStyle = "#dce8e4";
-  ctx.font = "16px Inter, sans-serif";
-  ctx.fillText(selectedDesign ? t("gelTitleSelected", { enzyme: selectedDesign.enzyme }) : t("gelTitleDefault"), 28, 34);
-
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#fff5e8";
+  ctx.font = '600 21px Roboto, Arial, sans-serif';
+  ctx.fillText(title, 30, 37, width - 60);
+  ctx.fillStyle = "#9cabb4";
+  ctx.font = '13px "Roboto Mono", monospace';
+  ctx.fillText(["TrakCut", variant, state?.snp?.gene].filter(Boolean).join("  ·  "), 30, 63, width - 60);
+  ctx.font = '12px Roboto, Arial, sans-serif';
+  ctx.fillText(note, 30, height - 25, width - 60);
+  ctx.fillText(schematic, 30, height - 10, width - 60);
+  if (!state?.snp || !lanes.length) {
+    ctx.fillStyle = "#b7c3cb";
+    ctx.font = '16px Roboto, Arial, sans-serif';
+    ctx.fillText(t("gelNoResults"), 30, 140, width - 60);
+    return;
+  }
+  const allBands = lanes.flatMap((lane) => lane.bands).filter((band) => Number.isFinite(band) && band > 0);
+  const scale = {
+    min: Math.max(1, Math.min(...allBands) * 0.8),
+    max: Math.max(...allBands) * 1.08,
+    top: 128,
+    bottom: height - 104,
+  };
+  const laneWidth = (width - 60) / lanes.length;
   lanes.forEach((lane, laneIndex) => {
-    const x = 100 + laneIndex * 210;
-    ctx.fillStyle = "rgba(255,255,255,0.06)";
-    ctx.fillRect(x - 44, 58, 88, 238);
-    ctx.fillStyle = "#b7c8c3";
-    ctx.font = "13px Inter, sans-serif";
+    const x = 30 + laneWidth * (laneIndex + 0.5) - 20;
+    const bandHalfWidth = Math.min(37, laneWidth * 0.2);
+    ctx.fillStyle = laneIndex === 0 ? "rgba(244,191,119,0.055)" : "rgba(255,255,255,0.035)";
+    ctx.fillRect(x - bandHalfWidth - 12, 96, bandHalfWidth * 2 + 24, height - 179);
+    ctx.fillStyle = "#080d11";
+    ctx.fillRect(x - bandHalfWidth, 102, bandHalfWidth * 2, 9);
+    ctx.strokeStyle = "#46515a";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x - bandHalfWidth, 102, bandHalfWidth * 2, 9);
+    ctx.fillStyle = "#d8e0e4";
+    ctx.font = '500 14px Roboto, Arial, sans-serif';
     ctx.textAlign = "center";
-    ctx.fillText(lane.label, x, 324);
-
-    lane.bands.forEach((band) => {
-      const y = bandToY(band);
-      const intensity = Math.min(0.95, 0.35 + band / 900);
-      ctx.fillStyle = `rgba(127, 230, 210, ${intensity})`;
-      ctx.shadowColor = "rgba(127, 230, 210, 0.85)";
-      ctx.shadowBlur = 10;
-      ctx.fillRect(x - 34, y, 68, 5);
+    ctx.fillText(lane.label, x, height - 61, laneWidth - 12);
+    if (lane.uncut) {
+      ctx.fillStyle = "#9cabb4";
+      ctx.font = '12px Roboto, Arial, sans-serif';
+      ctx.fillText(t("gelUncut"), x, height - 42, laneWidth - 12);
+    }
+    gelBandLabels(lane.bands, scale).forEach((band) => {
+      const intensity = Math.min(0.98, 0.62 + 0.18 * Math.sqrt(band.bp / scale.max) + Math.min(0.16, (band.count - 1) * 0.08));
+      ctx.fillStyle = `rgba(255,244,224,${intensity})`;
+      ctx.shadowColor = "rgba(255,177,84,0.78)";
+      ctx.shadowBlur = 12;
+      ctx.fillRect(x - bandHalfWidth, band.bandY - 2, bandHalfWidth * 2, band.count > 1 ? 5 : 4);
       ctx.shadowBlur = 0;
-      ctx.fillStyle = "#dce8e4";
-      ctx.font = "12px Arial, sans-serif";
-      ctx.fillText(`${band} bp`, x, y - 5);
+      const labelX = x + bandHalfWidth + 13;
+      ctx.strokeStyle = "rgba(221,188,146,0.55)";
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.moveTo(x + bandHalfWidth + 2, band.bandY);
+      ctx.lineTo(labelX - 3, band.labelY);
+      ctx.stroke();
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = "#f3d5ad";
+      ctx.font = '12px "Roboto Mono", monospace';
+      ctx.fillText(`${band.bp}${band.count > 1 ? ` ×${band.count}` : ""}`, labelX, band.labelY);
+      ctx.textBaseline = "alphabetic";
     });
   });
   ctx.textAlign = "left";
 }
 
-function buildGelLanes(state) {
-  const lanes = [{ label: t("ladder"), bands: [100, 200, 300, 500, 700, 1000] }];
-
-  state.snp.alleles.forEach((allele) => {
-    const sequenceLength = alleleSequenceLength(state.snp, allele);
-    let bands = [sequenceLength];
-    if (selectedDesign) {
-      bands = bandsForSelectedDesign(state.snp, allele, selectedDesign, sequenceLength);
-    } else {
-      const naturalHit = state.natural.find((hit) => hit.allele === allele);
-      const engineeredHit = state.engineered.find((hit) => hit.allele === allele);
-      bands = naturalHit?.fragments || (engineeredHit ? [Math.floor(sequenceLength / 2), Math.ceil(sequenceLength / 2)] : [sequenceLength]);
-    }
-    lanes.push({ label: t("allele", { allele }), bands });
+function buildGelLanes(state, design = null) {
+  if (!state?.snp?.alleles?.length) {
+    return [];
+  }
+  // Every lane is one digest experiment: never mix enzymes between alleles or
+  // invent an engineered profile by splitting the product in half.
+  const activeDesign = design || selectedDesign || chooseFeaturedDesign(state);
+  const lengths = state.snp.alleles.map((allele) => alleleSequenceLength(state.snp, allele));
+  const lanes = [{ label: `${t("ladder")} (bp)`, bands: gelLadderBands(Math.max(...lengths)) }];
+  state.snp.alleles.forEach((allele, alleleIndex) => {
+    const sequenceLength = lengths[alleleIndex];
+    const bands = activeDesign
+      ? bandsForSelectedDesign(state.snp, allele, activeDesign, sequenceLength, state)
+      : [sequenceLength];
+    lanes.push({ label: t("allele", { allele }), bands, uncut: bands.length === 1 && bands[0] === sequenceLength });
   });
-
   return lanes;
 }
 
-function bandsForSelectedDesign(snp, allele, design, sequenceLength) {
-  if (design.type === "natural") {
-    const hit = currentState.natural.find((item) => item.enzyme === design.enzyme && item.allele === allele);
-    return hit?.fragments || [sequenceLength];
-  }
-
-  if (allele !== design.allele) {
-    return [sequenceLength];
-  }
-
-  const sequence = alleleSequence(snp, allele);
-  const engineeredSequence = applyWindowChanges(sequence, design.locus - 1, design.changes);
+function bandsForSelectedDesign(snp, allele, design, sequenceLength, state = null) {
   const enzyme = enzymes.find(
     (candidate) => candidate.name === design.enzyme && [design.enzymeMotif, design.motif].includes(candidate.motif),
   ) || enzymes.find((candidate) => candidate.name === design.enzyme);
-  if (!enzyme) {
+  if (design.type === "natural") {
+    const hit = state?.natural?.find((item) => item.enzyme === design.enzyme && item.allele === allele
+      && (!design.motif || item.motif === design.motif));
+    if (hit?.fragments) {
+      return [...hit.fragments];
+    }
+    if (!enzyme) {
+      return [sequenceLength];
+    }
+    const sequence = alleleSequence(snp, allele);
+    return fragmentsFromCuts(cutCoordinatesForPositions(
+      enzyme, findMotifPositions(sequence, enzyme.motif), sequenceLength, sequence,
+    ), sequenceLength);
+  }
+  if (!enzyme || !Number.isFinite(design.locus) || !Array.isArray(design.changes)) {
     return [sequenceLength];
   }
-
+  const sequence = alleleSequence(snp, allele);
+  const absoluteChanges = mapDesignChangesToAllele(snp, design.allele, allele, design.locus - 1, design.changes, sequence);
+  const engineeredSequence = applyAbsoluteChanges(sequence, absoluteChanges);
   const cutPositions = cutCoordinatesForPositions(
     enzyme,
     findMotifPositions(engineeredSequence, enzyme.motif),
@@ -3844,11 +4113,38 @@ function digestBandsDiffer(first, second) {
   return first.join(",") !== second.join(",");
 }
 
-function bandToY(bp) {
-  const min = Math.log10(5);
-  const max = Math.log10(1100);
-  const value = Math.log10(Math.max(5, Math.min(1100, bp)));
-  return 282 - ((value - min) / (max - min)) * 198;
+function gelLadderBands(productLength) {
+  const length = Math.max(1, Number(productLength) || 1);
+  if (length <= 100) {
+    return [10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+  }
+  const magnitude = 10 ** Math.floor(Math.log10(length));
+  const ceiling = [1, 2, 3, 5, 7, 10].map((value) => value * magnitude).find((value) => value >= length);
+  const candidates = [1, 2, 3, 5, 7, 10, 20, 30, 50, 70, 100].map((value) => value * magnitude / 10);
+  return candidates.filter((value) => value >= ceiling / 20 && value <= ceiling);
+}
+
+function gelBandLabels(bands, scale, minimumGap = 18) {
+  const counts = new Map();
+  bands.filter((band) => Number.isFinite(band) && band > 0).forEach((band) => counts.set(band, (counts.get(band) || 0) + 1));
+  const labels = [...counts].map(([bp, count]) => ({ bp, count, bandY: bandToY(bp, scale) }))
+    .sort((first, second) => first.bandY - second.bandY);
+  const gap = Math.min(minimumGap, (scale.bottom - scale.top) / Math.max(1, labels.length - 1));
+  labels.forEach((label, index) => {
+    label.labelY = Math.max(label.bandY, index ? labels[index - 1].labelY + gap : scale.top);
+  });
+  for (let index = labels.length - 1; index >= 0; index -= 1) {
+    const maximum = index === labels.length - 1 ? scale.bottom : labels[index + 1].labelY - gap;
+    labels[index].labelY = Math.min(labels[index].labelY, maximum);
+  }
+  return labels;
+}
+
+function bandToY(bp, scale = { min: 5, max: 1100, top: 84, bottom: 282 }) {
+  const minimum = Math.log10(Math.max(Number.MIN_VALUE, scale.min));
+  const maximum = Math.log10(Math.max(scale.min * 1.001, scale.max));
+  const value = Math.log10(Math.max(scale.min, Math.min(scale.max, Number(bp) || scale.min)));
+  return scale.bottom - ((value - minimum) / (maximum - minimum)) * (scale.bottom - scale.top);
 }
 
 function initializeFromUrl() {
@@ -3884,4 +4180,5 @@ function initializeFromUrl() {
 applyLanguage();
 window.setTimeout(() => refreshEnzymeCatalogInBackground(), 350);
 initializeFromUrl();
+document.fonts?.ready.then(() => { if (currentState) drawGel(currentState); });
 

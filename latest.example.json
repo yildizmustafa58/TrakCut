@@ -1,7 +1,7 @@
 {
-  "version": "0.2.12",
-  "downloadUrl": "https://github.com/yildizmustafa58/TrakCut/releases/download/v0.2.12/TrakCut-Setup-0.2.12.exe",
-  "releaseUrl": "https://github.com/yildizmustafa58/TrakCut/releases/tag/v0.2.12",
+  "version": "0.2.13",
+  "downloadUrl": "https://github.com/yildizmustafa58/TrakCut/releases/download/v0.2.13/TrakCut-Setup-0.2.13.exe",
+  "releaseUrl": "https://github.com/yildizmustafa58/TrakCut/releases/tag/v0.2.13",
   "sha256": "REPLACE_WITH_64_CHARACTER_SHA256",
-  "notes": "Clear previous results on new or failed queries, distinguish missing variants from provider outages, refresh translated tooltips, localize percentages, and improve laptop/mobile layouts."
+  "notes": "Self-hosted typography, lighter logo-aligned interface, mobile-first search and result cards, computational candidate summary, consistent single-enzyme gel simulation with PNG export, staged loading, accessible retry and print layouts."
 }

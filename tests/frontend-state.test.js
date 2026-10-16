@@ -53,7 +53,7 @@ function element() {
 const lifecycleFunctions = [
   "runAnalysis", "setAnalysisBusy", "setAnalysisStatus", "renderAnalysisStatus",
   "analysisErrorKey", "setStatus", "resetAnalysisView", "normalizeSnpInput",
-  "isValidSnpInput", "variantDisplayId",
+  "isValidSnpInput", "variantDisplayId", "renderLoadingResults",
 ];
 
 function harness(extraFunctions = []) {
@@ -97,6 +97,7 @@ function harness(extraFunctions = []) {
     renderNatural(results) { node("#naturalResults").innerHTML = results.map((entry) => entry.enzyme).join(","); },
     renderEngineered() {},
     drawGel() {},
+    renderFeaturedCandidate() {},
     enzymeSourceText: () => "test catalog",
   });
   const translationsStart = source.indexOf("const translations = {");
@@ -623,4 +624,66 @@ test("fetch timeouts and slots are cleaned up after synchronous and asynchronous
       assert.equal(h.context.activeBrowserRemoteRequests, 0);
     });
   }
+});
+
+test("loading skeletons and staged progress cannot be revived by a superseded query", async () => {
+  const h = harness();
+  const pending = deferred();
+  let report;
+  h.context.parseSnpInput = (_input, _flank, onProgress) => { report = onProgress; return pending.promise; };
+  const work = h.context.runAnalysis();
+  assert.match(h.node("#naturalResults").innerHTML, /loading-row/);
+  assert.equal(h.node("#featuredCandidate").hidden, true);
+  assert.equal(h.node("#downloadGelButton").disabled, true);
+  report("loadingContext", 2);
+  assert.equal(h.context.analysisStatus.stage, 2);
+  assert.equal(h.node("#analysisProgress").value, 2);
+  assert.equal(h.node("#analysisProgress").hidden, false);
+  h.context.snpInput.value = "xyz";
+  await h.context.runAnalysis();
+  assert.equal(h.node("#analysisProgress").hidden, true);
+  assert.doesNotMatch(h.node("#naturalResults").innerHTML, /loading-row/);
+  report("loadingEnzymes", 3);
+  pending.resolve({ id: "rs243865" });
+  await work;
+  assert.equal(h.context.analysisStatus.key, "invalidInput");
+  assert.equal(h.context.statusLine.attributes.role, "alert");
+  assert.equal(h.node("#gelCanvas").attributes["aria-label"], h.context.t("virtualGel"));
+  assertPreviousResultsCleared(h);
+});
+
+test("only temporary lookup failures offer retry and each error kind has accessible feedback", async (t) => {
+  for (const [code, retryable, iconClass] of [
+    ["UPSTREAM_UNAVAILABLE", true, "status-retryable"],
+    ["UPSTREAM_BUSY", true, "status-retryable"],
+    ["VARIANT_NOT_FOUND", false, "status-not-found"],
+  ]) {
+    await t.test(code, async () => {
+      const h = harness();
+      h.context.parseSnpInput = async () => { throw Object.assign(new Error("private upstream detail"), { code }); };
+      await h.context.runAnalysis();
+      assert.equal(h.node("#retryAnalysisButton").hidden, !retryable);
+      assert.equal(h.context.statusLine.classList.contains(iconClass), true);
+      assert.equal(h.context.statusLine.attributes["aria-live"], "assertive");
+      h.context.currentLanguage = "en";
+      h.context.renderAnalysisStatus();
+      assert.equal(h.node("#retryAnalysisButton").hidden, !retryable);
+      assertPreviousResultsCleared(h);
+    });
+  }
+});
+
+test("mismatch locus text and ten-column detail headers follow the active language", () => {
+  const { context } = harness(["designLocusText", "designTableHeaders"]);
+  const design = { type: "engineered", changes: [{ index: 1, from: "C", to: "T" }], locusText: "frozen old text" };
+  const snapshot = JSON.stringify(design);
+  assert.equal(context.designLocusText(design), context.t("primerNear3"));
+  const tr = context.designLocusText(design);
+  assert.equal(context.designTableHeaders().length, 10);
+  assert.equal(context.designTableHeaders()[9], "Detay");
+  context.currentLanguage = "en";
+  assert.equal(context.designTableHeaders()[9], "Details");
+  assert.equal(context.designLocusText(design), context.t("primerNear3"));
+  assert.notEqual(context.designLocusText(design), tr);
+  assert.equal(JSON.stringify(design), snapshot);
 });
