@@ -2,6 +2,7 @@ const http = require("http");
 const https = require("https");
 const tls = require("tls");
 const { X509Certificate } = require("crypto");
+const { AsyncLocalStorage } = require("async_hooks");
 const net = require("net");
 const fs = require("fs");
 const path = require("path");
@@ -56,7 +57,11 @@ const apiRateLimitMaxBuckets = 10000;
 const apiRateLimits = new Map();
 const rebaseRefreshCooldownMs = 10 * 60 * 1000;
 const maxConcurrentRemoteRequests = 8;
+const maxConcurrentRemoteRequestsPerClient = 4;
 let activeRemoteRequests = 0;
+const activeRemoteRequestsByClient = new Map();
+const requestContext = new AsyncLocalStorage();
+const compressedStaticBodies = new Map();
 let enzymeCache = null;
 let enzymeRefreshPromise = null;
 let lastEnzymeRefreshAttemptAt = 0;
@@ -116,6 +121,61 @@ function clientAddress(request) {
   return request.socket?.remoteAddress || "unknown";
 }
 
+function normalizeRateLimitAddress(address) {
+  const candidate = String(address || "").trim().toLowerCase();
+  const addressType = net.isIP(candidate);
+  if (addressType === 4) {
+    return `ipv4:${candidate.split(".").map((part) => String(Number(part))).join(".")}`;
+  }
+  if (addressType !== 6) {
+    return "unknown";
+  }
+
+  try {
+    const normalized = new URL(`http://[${candidate}]/`).hostname.slice(1, -1);
+    const [left, right = ""] = normalized.split("::");
+    const leftWords = left ? left.split(":") : [];
+    const rightWords = right ? right.split(":") : [];
+    const zeroCount = 8 - leftWords.length - rightWords.length;
+    const words = [...leftWords, ...Array(Math.max(0, zeroCount)).fill("0"), ...rightWords]
+      .map((word) => Number.parseInt(word || "0", 16));
+
+    if (words.length === 8 && words.slice(0, 5).every((word) => word === 0) && words[5] === 0xffff) {
+      const ipv4 = [words[6] >> 8, words[6] & 0xff, words[7] >> 8, words[7] & 0xff].join(".");
+      return `ipv4:${ipv4}`;
+    }
+    if (words.length !== 8 || words.some((word) => !Number.isInteger(word) || word < 0 || word > 0xffff)) {
+      return "unknown";
+    }
+    const prefix = words.slice(0, 4).map((word) => word.toString(16)).join(":");
+    return `ipv6:${prefix}/64`;
+  } catch {
+    return "unknown";
+  }
+}
+
+function isAllowedHostHeader(hostHeader, localPort) {
+  if (typeof hostHeader !== "string" || hostHeader !== hostHeader.trim() || !hostHeader) {
+    return false;
+  }
+  let parsed;
+  try {
+    parsed = new URL(`http://${hostHeader}`);
+  } catch {
+    return false;
+  }
+  if (parsed.username || parsed.password || parsed.pathname !== "/" || parsed.search || parsed.hash) {
+    return false;
+  }
+
+  const hostname = parsed.hostname.toLowerCase();
+  if (hostname === "127.0.0.1" || hostname === "localhost") {
+    const requestedPort = parsed.port ? Number(parsed.port) : 80;
+    return Number.isInteger(localPort) && requestedPort === localPort;
+  }
+  return hostname === "trakcut.onrender.com" && !parsed.port;
+}
+
 function rateLimitRule(requestPath) {
   if (requestPath === "/api/rebase/refresh") {
     return { bucket: "rebase-refresh", windowMs: rebaseRefreshCooldownMs, maxRequests: 2 };
@@ -138,7 +198,7 @@ function rateLimitRule(requestPath) {
 function applyApiRateLimit(request, response, requestPath) {
   const rule = rateLimitRule(requestPath);
   const now = Date.now();
-  const key = `${clientAddress(request)}:${rule.bucket}`;
+  const key = `${normalizeRateLimitAddress(clientAddress(request))}:${rule.bucket}`;
   const current = apiRateLimits.get(key);
   if (!current || current.resetAt <= now) {
     apiRateLimits.set(key, { count: 1, resetAt: now + rule.windowMs });
@@ -169,6 +229,21 @@ function applyApiRateLimit(request, response, requestPath) {
 }
 
 const server = http.createServer((request, response) => {
+  const rateLimitAddress = normalizeRateLimitAddress(clientAddress(request));
+  requestContext.run({ rateLimitAddress }, () => handleRequest(request, response));
+});
+
+function handleRequest(request, response) {
+  if (!isAllowedHostHeader(request.headers.host, request.socket.localPort)) {
+    response.writeHead(421, {
+      ...securityHeaders,
+      "Content-Type": "text/plain; charset=utf-8",
+      "Cache-Control": "no-store",
+    });
+    response.end("Misdirected request");
+    return;
+  }
+
   if (String(request.url || "").length > maxRequestUrlLength) {
     response.writeHead(414, {
       ...securityHeaders,
@@ -204,7 +279,7 @@ const server = http.createServer((request, response) => {
   }
 
   if (request.url === "/api/app/update-check") {
-    serveAppUpdateCheck(response);
+    serveAppUpdateCheck(request, response);
     return;
   }
 
@@ -273,8 +348,9 @@ const server = http.createServer((request, response) => {
 
   const filePath = path.resolve(root, `.${requestPath}`);
   const relativePath = path.relative(root, filePath);
+  const canonicalRequestPath = `/${relativePath.split(path.sep).join("/")}`;
 
-  if (relativePath.startsWith("..") || path.isAbsolute(relativePath)) {
+  if (relativePath.startsWith("..") || path.isAbsolute(relativePath) || !isPublicStaticPath(canonicalRequestPath)) {
     response.writeHead(403, {
       ...securityHeaders,
       "Content-Type": "text/plain; charset=utf-8",
@@ -293,15 +369,15 @@ const server = http.createServer((request, response) => {
       return;
     }
 
-    const contentType = mimeTypes[path.extname(filePath)] || "text/plain; charset=utf-8";
+    const contentType = mimeTypes[path.extname(canonicalRequestPath)] || "text/plain; charset=utf-8";
     sendBody(request, response, 200, {
       ...securityHeaders,
       ...(contentType.startsWith("text/html") ? { "Content-Security-Policy": contentSecurityPolicy } : {}),
       "Content-Type": contentType,
-      "Cache-Control": cacheControlForPath(requestPath, contentType),
-    }, data);
+      "Cache-Control": cacheControlForPath(canonicalRequestPath, contentType),
+    }, data, filePath);
   });
-});
+}
 
 function isPublicStaticPath(requestPath) {
   return requestPath === "/index.html" ||
@@ -333,25 +409,62 @@ function sendJson(request, response, status, payload, cacheControl = "no-store")
   }, body);
 }
 
-function sendBody(request, response, status, headers, body) {
+function logServerError(operation, error) {
+  const detail = String(error?.message || error || "Unknown error")
+    .replace(/[\u0000-\u001f\u007f]+/g, " ")
+    .slice(0, 600);
+  console.error(`[TrakCut] ${operation} failed: ${detail}`);
+}
+
+function sendApiError(request, response, status, error, operation, publicMessage, extraPayload = {}) {
+  logServerError(operation, error);
+  if (response.headersSent) {
+    response.destroy();
+    return;
+  }
+  sendJson(request, response, status, {
+    ...extraPayload,
+    error: publicMessage,
+  });
+}
+
+function sendBody(request, response, status, headers, body, staticCacheKey = "") {
   const buffer = Buffer.isBuffer(body) ? body : Buffer.from(String(body || ""));
+  const contentType = String(headers["Content-Type"] || "");
+  const compressionEligible = buffer.length > 1024 && /text|json|javascript|css|svg/.test(contentType);
+  const acceptsGzip = /\bgzip\b/.test(String(request.headers["accept-encoding"] || ""));
+
   if (request.method === "HEAD") {
-    response.writeHead(status, { ...headers, "Content-Length": buffer.length });
+    if (compressionEligible && acceptsGzip) {
+      const compressed = getCompressedStaticBody(buffer, staticCacheKey);
+      response.writeHead(status, {
+        ...headers,
+        "Content-Encoding": "gzip",
+        "Content-Length": compressed.length,
+        Vary: "Accept-Encoding",
+      });
+    } else {
+      response.writeHead(status, {
+        ...headers,
+        ...(compressionEligible ? { Vary: "Accept-Encoding" } : {}),
+        "Content-Length": buffer.length,
+      });
+    }
     response.end();
     return;
   }
 
-  const contentType = String(headers["Content-Type"] || "");
-  const acceptsGzip = /\bgzip\b/.test(String(request.headers["accept-encoding"] || ""));
-  const shouldCompress = acceptsGzip && buffer.length > 1024 && /text|json|javascript|css|svg/.test(contentType);
-
-  if (!shouldCompress) {
-    response.writeHead(status, { ...headers, "Content-Length": buffer.length });
+  if (!compressionEligible || !acceptsGzip) {
+    response.writeHead(status, {
+      ...headers,
+      ...(compressionEligible ? { Vary: "Accept-Encoding" } : {}),
+      "Content-Length": buffer.length,
+    });
     response.end(buffer);
     return;
   }
 
-  const compressed = zlib.gzipSync(buffer);
+  const compressed = getCompressedStaticBody(buffer, staticCacheKey);
   response.writeHead(status, {
     ...headers,
     "Content-Encoding": "gzip",
@@ -359,6 +472,21 @@ function sendBody(request, response, status, headers, body) {
     Vary: "Accept-Encoding",
   });
   response.end(compressed);
+}
+
+function getCompressedStaticBody(buffer, cacheKey) {
+  if (cacheKey) {
+    const cached = compressedStaticBodies.get(cacheKey);
+    if (cached?.source.equals(buffer)) {
+      return cached.compressed;
+    }
+  }
+
+  const compressed = zlib.gzipSync(buffer);
+  if (cacheKey) {
+    compressedStaticBodies.set(cacheKey, { source: buffer, compressed });
+  }
+  return compressed;
 }
 
 function getCached(cache, key) {
@@ -451,8 +579,7 @@ async function serveRebaseEnzymes(request, response) {
       enzymes: enzymeCache,
     }, "public, max-age=300");
   } catch (error) {
-    response.writeHead(502, { ...securityHeaders, "Content-Type": "application/json; charset=utf-8" });
-    response.end(JSON.stringify({ error: error.message }));
+    sendApiError(request, response, 502, error, "REBASE catalog", "REBASE kataloğu şu anda alınamıyor.");
   }
 }
 
@@ -487,7 +614,7 @@ async function refreshEnzymeCatalog() {
       return { updated: true, reason: "updated", enzymes: freshEnzymes, refreshedAt: enzymeCacheSavedAt };
     })
     .catch((error) => {
-      console.warn(`[TrakCut] Secure REBASE refresh failed: ${error.message}`);
+      logServerError("Secure REBASE refresh", error);
       return {
         updated: false,
         reason: "unavailable",
@@ -522,7 +649,7 @@ async function serveRebaseRefresh(response) {
   }));
 }
 
-async function serveAppUpdateCheck(response) {
+async function serveAppUpdateCheck(request, response) {
   try {
     const currentVersion = readAppVersion();
     const manifestUrl = readUpdateManifestUrl();
@@ -581,8 +708,9 @@ async function serveAppUpdateCheck(response) {
       notes: typeof manifest.notes === "string" ? manifest.notes.slice(0, 2000) : "",
     }));
   } catch (error) {
-    response.writeHead(502, { ...securityHeaders, "Content-Type": "application/json; charset=utf-8" });
-    response.end(JSON.stringify({ error: error.message, currentVersion: readAppVersion() }));
+    sendApiError(request, response, 502, error, "App update check", "Güncelleme denetimi şu anda tamamlanamadı.", {
+      currentVersion: readAppVersion(),
+    });
   }
 }
 
@@ -782,8 +910,7 @@ async function serveNcbiRefsnp(request, response) {
     });
     response.end(JSON.stringify(alleleModel));
   } catch (error) {
-    response.writeHead(502, { ...securityHeaders, "Content-Type": "application/json; charset=utf-8" });
-    response.end(JSON.stringify({ error: error.message }));
+    sendApiError(request, response, 502, error, "NCBI RefSNP lookup", "NCBI verisi şu anda alınamıyor.");
   }
 }
 
@@ -834,7 +961,7 @@ async function serveNcbiPlacement(request, response) {
   try {
     sendJson(request, response, 200, await getNcbiPrimaryPlacement(match[1]), "no-store");
   } catch (error) {
-    sendJson(request, response, 502, { error: error.message });
+    sendApiError(request, response, 502, error, "NCBI placement lookup", "NCBI konum verisi şu anda alınamıyor.");
   }
 }
 
@@ -903,7 +1030,7 @@ async function serveNcbiSequence(request, response) {
       source: "NCBI RefSeq",
     }, "public, max-age=3600");
   } catch (error) {
-    sendJson(request, response, 502, { error: error.message });
+    sendApiError(request, response, 502, error, "NCBI sequence lookup", "NCBI dizisi şu anda alınamıyor.");
   }
 }
 
@@ -1012,8 +1139,7 @@ async function servePubmedRs(request, response) {
     });
     response.end(JSON.stringify(model));
   } catch (error) {
-    response.writeHead(502, { ...securityHeaders, "Content-Type": "application/json; charset=utf-8" });
-    response.end(JSON.stringify({ error: error.message }));
+    sendApiError(request, response, 502, error, "PubMed lookup", "PubMed verisi şu anda alınamıyor.");
   }
 }
 
@@ -1088,8 +1214,7 @@ async function serveEnsemblProxy(request, response) {
     const payload = await ensemblRequest;
     sendJson(request, response, 200, payload, "public, max-age=3600");
   } catch (error) {
-    response.writeHead(502, { ...securityHeaders, "Content-Type": "application/json; charset=utf-8" });
-    response.end(JSON.stringify({ error: error.message }));
+    sendApiError(request, response, 502, error, "Ensembl proxy", "Ensembl verisi şu anda alınamıyor.");
   }
 }
 
@@ -1602,6 +1727,32 @@ function extractNearbyGene(text) {
   return "";
 }
 
+function tryAcquireRemoteRequest(clientKey) {
+  if (activeRemoteRequests >= maxConcurrentRemoteRequests) {
+    return false;
+  }
+  if (clientKey && (activeRemoteRequestsByClient.get(clientKey) || 0) >= maxConcurrentRemoteRequestsPerClient) {
+    return false;
+  }
+
+  activeRemoteRequests += 1;
+  if (clientKey) {
+    activeRemoteRequestsByClient.set(clientKey, (activeRemoteRequestsByClient.get(clientKey) || 0) + 1);
+  }
+  return true;
+}
+
+function releaseRemoteRequest(clientKey) {
+  activeRemoteRequests = Math.max(0, activeRemoteRequests - 1);
+  if (!clientKey) return;
+  const activeForClient = activeRemoteRequestsByClient.get(clientKey) || 0;
+  if (activeForClient <= 1) {
+    activeRemoteRequestsByClient.delete(clientKey);
+  } else {
+    activeRemoteRequestsByClient.set(clientKey, activeForClient - 1);
+  }
+}
+
 function fetchText(url, timeoutMs = remoteTimeoutMs) {
   let targetUrl;
   try {
@@ -1612,11 +1763,11 @@ function fetchText(url, timeoutMs = remoteTimeoutMs) {
   if (targetUrl.protocol !== "https:") {
     return Promise.reject(new Error("Uzak servis bağlantıları HTTPS kullanmalıdır"));
   }
-  if (activeRemoteRequests >= maxConcurrentRemoteRequests) {
+  const clientKey = requestContext.getStore()?.rateLimitAddress || "";
+  if (!tryAcquireRemoteRequest(clientKey)) {
     return Promise.reject(new Error("Uzak servis istek kapasitesine ulaşıldı"));
   }
 
-  activeRemoteRequests += 1;
   return new Promise((resolve, reject) => {
     let body = "";
     let receivedBytes = 0;
@@ -1625,7 +1776,7 @@ function fetchText(url, timeoutMs = remoteTimeoutMs) {
     const settle = (callback, value, remoteResponse) => {
       if (settled) return false;
       settled = true;
-      activeRemoteRequests = Math.max(0, activeRemoteRequests - 1);
+      releaseRemoteRequest(clientKey);
       if (remoteResponse) remoteResponse.resume();
       callback(value);
       return true;
@@ -1638,7 +1789,7 @@ function fetchText(url, timeoutMs = remoteTimeoutMs) {
     const requestOptions = {
       headers: {
         Accept: targetUrl.hostname === new URL(ensemblBaseUrl).hostname ? "application/json" : "*/*",
-        "User-Agent": "TrakCut/0.2.8 (myildiz@live.com)",
+        "User-Agent": `TrakCut/${readAppVersion()} (myildiz@live.com)`,
       },
     };
     if (targetUrl.hostname === "rebase.neb.com" && (!targetUrl.port || targetUrl.port === "443")) {
@@ -1647,32 +1798,37 @@ function fetchText(url, timeoutMs = remoteTimeoutMs) {
       requestOptions.agent = rebaseHttpsAgent;
     }
 
-    const remoteRequest = https
-      .get(url, requestOptions, (remoteResponse) => {
-        if (remoteResponse.statusCode < 200 || remoteResponse.statusCode >= 300) {
-          fail(new Error(`Uzak servis yanıtı başarısız: ${remoteResponse.statusCode}`), remoteResponse);
-          return;
-        }
-
-        remoteResponse.setEncoding("utf8");
-        remoteResponse.on("data", (chunk) => {
-          receivedBytes += Buffer.byteLength(chunk, "utf8");
-          if (receivedBytes > maxRemoteBytes) {
-            remoteRequest.destroy(new Error("Uzak servis yanıtı çok büyük"));
+    let remoteRequest;
+    try {
+      remoteRequest = https
+        .get(url, requestOptions, (remoteResponse) => {
+          if (remoteResponse.statusCode < 200 || remoteResponse.statusCode >= 300) {
+            fail(new Error(`Uzak servis yanıtı başarısız: ${remoteResponse.statusCode}`), remoteResponse);
             return;
           }
-          body += chunk;
-        });
-        remoteResponse.on("end", () => {
-          settle(resolve, body);
-        });
-        remoteResponse.on("error", (error) => fail(error, remoteResponse));
-      })
-      .on("error", (error) => fail(error));
 
-    remoteRequest.setTimeout(timeoutMs, () => {
-      remoteRequest.destroy(new Error("Uzak servis zaman aşımına uğradı"));
-    });
+          remoteResponse.setEncoding("utf8");
+          remoteResponse.on("data", (chunk) => {
+            receivedBytes += Buffer.byteLength(chunk, "utf8");
+            if (receivedBytes > maxRemoteBytes) {
+              remoteRequest.destroy(new Error("Uzak servis yanıtı çok büyük"));
+              return;
+            }
+            body += chunk;
+          });
+          remoteResponse.on("end", () => {
+            settle(resolve, body);
+          });
+          remoteResponse.on("error", (error) => fail(error, remoteResponse));
+        })
+        .on("error", (error) => fail(error));
+
+      remoteRequest.setTimeout(timeoutMs, () => {
+        remoteRequest.destroy(new Error("Uzak servis zaman aşımına uğradı"));
+      });
+    } catch (error) {
+      fail(error);
+    }
   });
 }
 
@@ -1806,7 +1962,13 @@ module.exports = {
   startServer,
   stopServer,
   clientAddress,
+  normalizeRateLimitAddress,
+  isAllowedHostHeader,
+  tryAcquireRemoteRequest,
+  releaseRemoteRequest,
   getCached,
+  getCompressedStaticBody,
+  sendApiError,
   setCached,
   parseEmbossEnzymes,
   parseType2CommercialAvailability,

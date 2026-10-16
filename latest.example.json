@@ -1,7 +1,7 @@
 {
-  "version": "0.2.9",
-  "downloadUrl": "https://github.com/yildizmustafa58/TrakCut/releases/download/v0.2.9/TrakCut-Setup-0.2.9.exe",
-  "releaseUrl": "https://github.com/yildizmustafa58/TrakCut/releases/tag/v0.2.9",
+  "version": "0.2.10",
+  "downloadUrl": "https://github.com/yildizmustafa58/TrakCut/releases/download/v0.2.10/TrakCut-Setup-0.2.10.exe",
+  "releaseUrl": "https://github.com/yildizmustafa58/TrakCut/releases/tag/v0.2.10",
   "sha256": "REPLACE_WITH_64_CHARACTER_SHA256",
-  "notes": "Security hardening: strict update-manifest validation, bounded remote resources, and restricted Ensembl proxy queries."
+  "notes": "Security hardening: Host validation, IPv6 /64 rate limits, per-client outbound concurrency, safe API errors, and signed Windows builds."
 }

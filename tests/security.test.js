@@ -1,10 +1,13 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
 const tls = require("node:tls");
+const zlib = require("node:zlib");
 const { X509Certificate } = require("node:crypto");
 const test = require("node:test");
+const packageMetadata = require("../package.json");
 
 const cacheRoot = fs.mkdtempSync(path.join(os.tmpdir(), "trakcut-security-"));
 process.env.TRAKCUT_CACHE_DIR = cacheRoot;
@@ -19,8 +22,13 @@ fs.writeFileSync(
 const {
   clientAddress,
   fetchText,
+  getCompressedStaticBody,
   getCached,
+  isAllowedHostHeader,
   isAllowedEnsemblRequest,
+  normalizeRateLimitAddress,
+  releaseRemoteRequest,
+  sendApiError,
   isTrustedManifestUrl,
   isTrustedReleaseAssetUrl,
   isTrustedReleasePageUrl,
@@ -28,6 +36,7 @@ const {
   setCached,
   startServer,
   stopServer,
+  tryAcquireRemoteRequest,
 } = require("../server");
 
 test("rate limiting only trusts the configured client IP with a Cloudflare edge marker", () => {
@@ -42,6 +51,82 @@ test("rate limiting only trusts the configured client IP with a Cloudflare edge 
     headers: { "cf-connecting-ip": "not-an-ip", "cf-ray": "230b030023ae2822-SJC" },
     socket: request.socket,
   }), "127.0.0.1");
+});
+
+test("IPv6 rate-limit identities are grouped by /64 without merging distinct /64s", () => {
+  assert.equal(
+    normalizeRateLimitAddress("2001:db8:abcd:12::1"),
+    normalizeRateLimitAddress("2001:0db8:abcd:0012:ffff::abcd"),
+  );
+  assert.notEqual(
+    normalizeRateLimitAddress("2001:db8:abcd:12::1"),
+    normalizeRateLimitAddress("2001:db8:abcd:13::1"),
+  );
+  assert.equal(normalizeRateLimitAddress("::ffff:192.0.2.9"), "ipv4:192.0.2.9");
+});
+
+test("remote requests are capped per client independently of the global cap", () => {
+  const client = normalizeRateLimitAddress("203.0.113.42");
+  const otherClient = normalizeRateLimitAddress("203.0.113.43");
+  assert.deepEqual(Array.from({ length: 4 }, () => tryAcquireRemoteRequest(client)), [true, true, true, true]);
+  assert.equal(tryAcquireRemoteRequest(client), false);
+  assert.equal(tryAcquireRemoteRequest(otherClient), true);
+  for (let index = 0; index < 4; index += 1) releaseRemoteRequest(client);
+  releaseRemoteRequest(otherClient);
+  assert.equal(tryAcquireRemoteRequest(client), true);
+  releaseRemoteRequest(client);
+});
+
+test("host allowlist accepts only the local listener and production Render hostname", () => {
+  assert.equal(isAllowedHostHeader("127.0.0.1:4173", 4173), true);
+  assert.equal(isAllowedHostHeader("localhost:4173", 4173), true);
+  assert.equal(isAllowedHostHeader("trakcut.onrender.com", 4173), true);
+  assert.equal(isAllowedHostHeader("evil.example", 4173), false);
+  assert.equal(isAllowedHostHeader("localhost:4174", 4173), false);
+  assert.equal(isAllowedHostHeader("trakcut.onrender.com:443", 4173), false);
+  assert.equal(isAllowedHostHeader("evil.example@localhost:4173", 4173), false);
+});
+
+test("static gzip output is reused until the source body changes", () => {
+  const source = Buffer.from("TrakCut static response ".repeat(100), "utf8");
+  const compressed = getCompressedStaticBody(source, "/security-test");
+  assert.strictEqual(getCompressedStaticBody(source, "/security-test"), compressed);
+  assert.equal(zlib.gunzipSync(compressed).equals(source), true);
+  const changed = getCompressedStaticBody(Buffer.from("updated static body"), "/security-test");
+  assert.notStrictEqual(changed, compressed);
+});
+
+test("Windows installer builds fail closed unless code signing is configured", () => {
+  assert.equal(packageMetadata.build.forceCodeSigning, true);
+});
+
+test("API errors disclose a generic message while retaining server diagnostics", () => {
+  const originalConsoleError = console.error;
+  let logged = "";
+  let responseBody = "";
+  let responseStatus = 0;
+  console.error = (message) => { logged = String(message); };
+  try {
+    sendApiError(
+      { method: "GET", headers: {} },
+      {
+        writeHead(status) { responseStatus = status; },
+        end(body) { responseBody = String(body); },
+        destroy() {},
+        headersSent: false,
+      },
+      502,
+      new Error("secret upstream host details"),
+      "security test",
+      "Uzak veri isteği başarısız oldu.",
+    );
+  } finally {
+    console.error = originalConsoleError;
+  }
+  assert.equal(responseStatus, 502);
+  assert.equal(responseBody.includes("secret upstream host details"), false);
+  assert.match(responseBody, /Uzak veri isteği başarısız oldu/);
+  assert.match(logged, /secret upstream host details/);
 });
 
 test("update URLs are restricted to the TrakCut repository and release assets", () => {
@@ -93,6 +178,46 @@ test("security controls reject plaintext upstreams and ignore legacy catalogs", 
     await stopServer();
     fs.rmSync(cacheRoot, { recursive: true, force: true });
   });
+
+  const rejectedHostStatus = await new Promise((resolve, reject) => {
+    const target = new URL(`${service.url}/api/health`);
+    const request = http.request({
+      hostname: target.hostname,
+      port: target.port,
+      path: target.pathname,
+      method: "GET",
+      headers: { Host: "evil.example" },
+    }, (response) => {
+      response.resume();
+      response.on("end", () => resolve(response.statusCode));
+    });
+    request.on("error", reject);
+    request.end();
+  });
+  assert.equal(rejectedHostStatus, 421);
+  const acceptedHostResponse = await fetch(`${service.url}/api/health`, {
+    headers: { Host: `127.0.0.1:${service.port}` },
+  });
+  assert.equal(acceptedHostResponse.status, 200);
+  const traversalResponse = await new Promise((resolve, reject) => {
+    const target = new URL(service.url);
+    const request = http.request({
+      hostname: target.hostname,
+      port: target.port,
+      path: "/assets/../server.js",
+      method: "GET",
+      headers: { Host: `127.0.0.1:${service.port}` },
+    }, (response) => {
+      let body = "";
+      response.setEncoding("utf8");
+      response.on("data", (chunk) => { body += chunk; });
+      response.on("end", () => resolve({ status: response.statusCode, body }));
+    });
+    request.on("error", reject);
+    request.end();
+  });
+  assert.equal(traversalResponse.status, 403);
+  assert.equal(traversalResponse.body.includes("createServer"), false);
 
   await assert.rejects(fetchText("http://127.0.0.1:1/plaintext"), /HTTPS/);
   assert.equal(isTrustedUpdateUrl("http://github.com/owner/app/releases"), false);

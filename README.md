@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.2.9-0f766e">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.2.10-0f766e">
   <img alt="Node" src="https://img.shields.io/badge/node-%3E%3D24-2563eb">
   <img alt="Electron" src="https://img.shields.io/badge/desktop-Electron-7c3aed">
   <img alt="Publisher" src="https://img.shields.io/badge/publisher-Y%C4%B1ld%C4%B1zLab-f97316">
@@ -68,10 +68,14 @@ npm install
 npm run dist
 ```
 
+Windows packaging is configured to fail rather than emit an unsigned installer. Keep the `.pfx` outside the repository, then provide `WIN_CSC_LINK` and `WIN_CSC_KEY_PASSWORD` as environment variables before running the build. Do not commit the certificate or its password. The installer is signed only when a valid code-signing certificate is available. Azure Trusted Signing also requires an Azure signing account/profile and its authentication secrets; those account-specific values must be configured separately and must not be committed.
+
+GitHub Actions runs `npm test` for each push and pull request. Dependabot checks npm dependencies and GitHub Actions weekly.
+
 The Windows installer is written to:
 
 ```text
-release/TrakCut-Setup-0.2.9.exe
+release/TrakCut-Setup-0.2.10.exe
 ```
 
 ## GitHub + Render Deployment
@@ -99,7 +103,9 @@ Build command: npm ci --omit=dev
 Start command: npm start
 ```
 
-Render configures `CF-Connecting-IP` for API throttling. The server accepts it only when a valid Cloudflare `CF-Ray` marker is also present; otherwise it falls back to the socket address. Render routes public web-service traffic through Cloudflare. Do not set this variable on a host that does not guarantee those edge headers. Remote responses are capped at 8 MiB, no more than eight upstream requests run at once, cache memory is bounded, and Ensembl proxy queries are limited to human paths and regions of at most one million bases.
+Render configures `CF-Connecting-IP` for API throttling. The server accepts it only when a valid Cloudflare `CF-Ray` marker is also present; otherwise it falls back to the socket address. Render routes public web-service traffic through Cloudflare. Do not set this variable on a host that does not guarantee those edge headers. IPv6 limits are grouped by /64, and upstream requests are limited both globally and per client. Remote responses are capped at 8 MiB, cache memory is bounded, and Ensembl proxy queries are limited to human paths and regions of at most one million bases. Static gzip bodies are cached after first compression.
+
+The HTTP server accepts only `127.0.0.1:<listening-port>`, `localhost:<listening-port>`, and `trakcut.onrender.com` Host values. API failures return generic messages; diagnostic details are written to the server log.
 
 If Render keeps showing an older build, use:
 
@@ -119,14 +125,14 @@ In the interface, use the refresh icon beside the enzyme set selector. TrakCut o
 
 The desktop app can check a GitHub-hosted manifest from `About > Check for updates`.
 
-1. Create a GitHub Release such as `v0.2.9`.
-2. Upload `release/TrakCut-Setup-0.2.9.exe` to that release.
+1. Create a GitHub Release such as `v0.2.10`.
+2. Upload the signed `release/TrakCut-Setup-0.2.10.exe` to that release.
 3. Copy `latest.example.json` to `latest.json`.
-4. Keep the manifest at `main/latest.json` in the `yildizmustafa58/TrakCut` repository. Its download and release page must both point to the matching `v0.2.9` release and `TrakCut-Setup-0.2.9.exe` installer; the checker rejects mismatched versions and filenames.
+4. Keep the manifest at `main/latest.json` in the `yildizmustafa58/TrakCut` repository. Its download and release page must both point to the matching `v0.2.10` release and `TrakCut-Setup-0.2.10.exe` installer; the checker rejects mismatched versions and filenames.
 5. Calculate the installer checksum and place its 64-character SHA-256 hex value in `sha256`:
 
 ```powershell
-Get-FileHash .\release\TrakCut-Setup-0.2.9.exe -Algorithm SHA256
+Get-FileHash .\release\TrakCut-Setup-0.2.10.exe -Algorithm SHA256
 ```
 
 6. Put the raw GitHub URL of `latest.json` into `package.json` under:
