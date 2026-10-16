@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.2.8-0f766e">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.2.9-0f766e">
   <img alt="Node" src="https://img.shields.io/badge/node-%3E%3D24-2563eb">
   <img alt="Electron" src="https://img.shields.io/badge/desktop-Electron-7c3aed">
   <img alt="Publisher" src="https://img.shields.io/badge/publisher-Y%C4%B1ld%C4%B1zLab-f97316">
@@ -71,7 +71,7 @@ npm run dist
 The Windows installer is written to:
 
 ```text
-release/TrakCut-Setup-0.2.8.exe
+release/TrakCut-Setup-0.2.9.exe
 ```
 
 ## GitHub + Render Deployment
@@ -99,7 +99,7 @@ Build command: npm ci --omit=dev
 Start command: npm start
 ```
 
-Render configures `CF-Connecting-IP` as the trusted client address for API throttling. On another reverse proxy, set `TRAKCUT_TRUSTED_CLIENT_IP_HEADER` only to a header that the proxy overwrites with the verified client IP; never trust a client-supplied forwarding header. All outbound data requests require HTTPS, and remote API requests are rate- and concurrency-limited.
+Render configures `CF-Connecting-IP` for API throttling. The server accepts it only when a valid Cloudflare `CF-Ray` marker is also present; otherwise it falls back to the socket address. Render routes public web-service traffic through Cloudflare. Do not set this variable on a host that does not guarantee those edge headers. Remote responses are capped at 8 MiB, no more than eight upstream requests run at once, cache memory is bounded, and Ensembl proxy queries are limited to human paths and regions of at most one million bases.
 
 If Render keeps showing an older build, use:
 
@@ -119,19 +119,25 @@ In the interface, use the refresh icon beside the enzyme set selector. TrakCut o
 
 The desktop app can check a GitHub-hosted manifest from `About > Check for updates`.
 
-1. Create a GitHub Release such as `v0.2.8`.
-2. Upload `release/TrakCut-Setup-0.2.8.exe` to that release.
+1. Create a GitHub Release such as `v0.2.9`.
+2. Upload `release/TrakCut-Setup-0.2.9.exe` to that release.
 3. Copy `latest.example.json` to `latest.json`.
-4. Replace `downloadUrl` and `releaseUrl` with your real GitHub release URLs.
-5. Put the raw GitHub URL of `latest.json` into `package.json` under:
+4. Keep the manifest at `main/latest.json` in the `yildizmustafa58/TrakCut` repository. Its download and release page must both point to the matching `v0.2.9` release and `TrakCut-Setup-0.2.9.exe` installer; the checker rejects mismatched versions and filenames.
+5. Calculate the installer checksum and place its 64-character SHA-256 hex value in `sha256`:
+
+```powershell
+Get-FileHash .\release\TrakCut-Setup-0.2.9.exe -Algorithm SHA256
+```
+
+6. Put the raw GitHub URL of `latest.json` into `package.json` under:
 
 ```json
 "build.extraMetadata.trakcut.updateManifestUrl"
 ```
 
-6. Rebuild the desktop installer once.
+7. Rebuild the desktop installer once.
 
-The update checker accepts HTTPS manifests and GitHub-hosted download/release links only. Windows may still show "Unknown publisher" unless the installer is signed with a valid code-signing certificate. The project metadata identifies the publisher as YıldızLab, but certificate signing is a separate Windows security requirement.
+The checker only accepts the exact TrakCut repository and only exposes a download when the manifest has a valid SHA-256 value. It shows that checksum beside the download link; verify the downloaded installer with `Get-FileHash` before running it. The checksum is useful for detecting an asset mismatch, but it is not a detached publisher signature because it comes from the same manifest. For cryptographic publisher identity, sign the Windows installer with a valid code-signing certificate and verify the signature; without one, Windows may show "Unknown publisher". A private GitHub manifest cannot be fetched by this public server without credentials, so do not put a token in the app or URL—use a deliberately public release manifest or keep update checking disabled.
 
 ## Contact
 

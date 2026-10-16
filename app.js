@@ -321,7 +321,7 @@ const translations = {
     appUpdateNotConfigured: "Program güncellemesi için yayın adresi henüz tanımlı değil. Yeni installer yayınlandığında bu kontrol otomatik güncellemeye bağlanabilir.",
     appUpdateCurrent: "TrakCut güncel görünüyor. Sürüm: {version}",
     appUpdateAvailable: "Yeni TrakCut sürümü mevcut: {version}.",
-    appUpdateAvailableWithDownload: "Yeni TrakCut sürümü mevcut: {version}. İndirme bağlantısı hazır.",
+    appUpdateAvailableWithDownload: "Yeni TrakCut sürümü mevcut: {version}. Kurmadan önce indirilen dosyanın SHA-256 değerini doğrulayın: {sha256}",
     appUpdateError: "Program güncellemesi kontrol edilemedi: {message}",
     none: "yok",
     unknown: "bilinmiyor",
@@ -516,7 +516,7 @@ const translations = {
     appUpdateNotConfigured: "No app update feed is configured yet. When a new installer feed is published, this control can be connected to automatic updates.",
     appUpdateCurrent: "TrakCut appears to be up to date. Version: {version}",
     appUpdateAvailable: "A new TrakCut version is available: {version}.",
-    appUpdateAvailableWithDownload: "A new TrakCut version is available: {version}. Download link is ready.",
+    appUpdateAvailableWithDownload: "A new TrakCut version is available: {version}. Verify the downloaded file's SHA-256 before installing: {sha256}",
     appUpdateError: "App update check failed: {message}",
     none: "none",
     unknown: "unknown",
@@ -1228,8 +1228,8 @@ function appUpdateMessage(data) {
     return t("appUpdateNotConfigured");
   }
   if (data.updateAvailable) {
-    if (data.downloadUrl) {
-      return t("appUpdateAvailableWithDownload", { version: data.latestVersion || "?" });
+    if (data.downloadUrl && /^[a-f0-9]{64}$/i.test(String(data.sha256 || ""))) {
+      return t("appUpdateAvailableWithDownload", { version: data.latestVersion || "?", sha256: String(data.sha256).toLowerCase() });
     }
     return t("appUpdateAvailable", { version: data.latestVersion || "?" });
   }
@@ -1240,7 +1240,10 @@ function updateDownloadLink(data = {}) {
   if (!aboutDownloadLink) {
     return;
   }
-  const hasDownload = Boolean(data.updateAvailable && data.downloadUrl && isSafeDownloadUrl(data.downloadUrl));
+  const hasDownload = Boolean(data.updateAvailable &&
+    data.downloadUrl &&
+    /^[a-f0-9]{64}$/i.test(String(data.sha256 || "")) &&
+    isSafeDownloadUrl(data.downloadUrl, data.latestVersion));
   aboutDownloadLink.hidden = !hasDownload;
   aboutDownloadLink.textContent = t("downloadUpdate");
   if (hasDownload) {
@@ -1250,11 +1253,27 @@ function updateDownloadLink(data = {}) {
   }
 }
 
-function isSafeDownloadUrl(value) {
-  const trustedHosts = new Set(["github.com", "objects.githubusercontent.com", "raw.githubusercontent.com"]);
+function isSafeDownloadUrl(value, version) {
   try {
-    const parsed = new URL(value, window.location.origin);
-    return parsed.protocol === "https:" && !parsed.username && !parsed.password && trustedHosts.has(parsed.hostname);
+    const safeVersion = String(version || "");
+    if (!/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(safeVersion)) return false;
+    const parsed = new URL(value);
+    const segments = decodeURIComponent(parsed.pathname).split("/");
+    return parsed.protocol === "https:" &&
+      parsed.hostname === "github.com" &&
+      !parsed.username &&
+      !parsed.password &&
+      !parsed.port &&
+      !parsed.search &&
+      !parsed.hash &&
+      segments.length === 7 &&
+      segments[1]?.toLowerCase() === "yildizmustafa58" &&
+      segments[2]?.toLowerCase() === "trakcut" &&
+      segments[3] === "releases" &&
+      segments[4] === "download" &&
+      segments[5] === `v${safeVersion}` &&
+      segments[6] === `TrakCut-Setup-${safeVersion}.exe` &&
+      segments.every((segment) => segment !== "." && segment !== ".." && !segment.includes("\\"));
   } catch {
     return false;
   }

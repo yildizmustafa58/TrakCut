@@ -10,11 +10,12 @@ const zlib = require("zlib");
 const defaultHost = process.env.HOST || "0.0.0.0";
 const defaultPort = Number(process.env.PORT) || 4173;
 const root = __dirname;
-const maxRemoteBytes = 15 * 1024 * 1024;
+const maxRemoteBytes = 8 * 1024 * 1024;
 const maxRequestUrlLength = 2048;
 const remoteTimeoutMs = 45000;
 const apiCacheTtlMs = 10 * 60 * 1000;
 const maxApiCacheEntries = 500;
+const maxApiCacheBytes = 8 * 1024 * 1024;
 const maxNcbiRawCacheEntries = 25;
 const ncbiRawCacheTtlMs = 60 * 1000;
 const rebaseBaseUrl = process.env.TRAKCUT_REBASE_BASE_URL || "https://rebase.neb.com/rebase/";
@@ -24,7 +25,8 @@ const ncbiSnpPageBaseUrl = "https://www.ncbi.nlm.nih.gov/snp/rs";
 const pubmedSearchBaseUrl = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi";
 const pubmedFetchBaseUrl = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi";
 const geneSummaryBaseUrl = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi";
-const trustedUpdateHosts = new Set(["github.com", "objects.githubusercontent.com", "raw.githubusercontent.com"]);
+const trustedUpdateOwner = "yildizmustafa58";
+const trustedUpdateRepository = "TrakCut";
 const bundledEnzymeCachePath = path.join(root, "assets", "rebase-enzymes.json");
 const runtimeCacheDir = process.env.TRAKCUT_CACHE_DIR || path.join(root, ".cache");
 const runtimeEnzymeCachePath = path.join(runtimeCacheDir, "rebase-enzymes.json");
@@ -53,7 +55,7 @@ const apiRateLimitWindowMs = 60 * 1000;
 const apiRateLimitMaxBuckets = 10000;
 const apiRateLimits = new Map();
 const rebaseRefreshCooldownMs = 10 * 60 * 1000;
-const maxConcurrentRemoteRequests = 32;
+const maxConcurrentRemoteRequests = 8;
 let activeRemoteRequests = 0;
 let enzymeCache = null;
 let enzymeRefreshPromise = null;
@@ -66,6 +68,7 @@ const ncbiRawCache = new Map();
 const pubmedCache = new Map();
 const ensemblCache = new Map();
 let offlineVariantCache = null;
+const cacheByteCounts = new WeakMap();
 
 const mimeTypes = {
   ".html": "text/html; charset=utf-8",
@@ -101,7 +104,10 @@ const contentSecurityPolicy = [
 
 function clientAddress(request) {
   const headerName = String(process.env.TRAKCUT_TRUSTED_CLIENT_IP_HEADER || "").trim().toLowerCase();
-  if (/^[a-z0-9-]+$/.test(headerName)) {
+  const cloudflareRay = request.headers?.["cf-ray"];
+  const requestCameThroughCloudflare = typeof cloudflareRay === "string" &&
+    /^[a-f0-9]{16,32}-[a-z0-9]{3,6}$/i.test(cloudflareRay.trim());
+  if (headerName === "cf-connecting-ip" && requestCameThroughCloudflare) {
     const forwardedAddress = request.headers[headerName];
     if (typeof forwardedAddress === "string" && net.isIP(forwardedAddress.trim())) {
       return forwardedAddress.trim();
@@ -361,7 +367,7 @@ function getCached(cache, key) {
     return undefined;
   }
   if (entry.expiresAt <= Date.now()) {
-    cache.delete(key);
+    deleteCached(cache, key);
     return undefined;
   }
   cache.delete(key);
@@ -369,18 +375,56 @@ function getCached(cache, key) {
   return entry.value;
 }
 
-function setCached(cache, key, value, ttlMs = apiCacheTtlMs, maxEntries = maxApiCacheEntries) {
-  cache.set(key, {
-    value,
-    expiresAt: Date.now() + ttlMs,
-  });
-  while (cache.size > maxEntries) {
-    cache.delete(cache.keys().next().value);
+function cacheValueBytes(value) {
+  try {
+    const serialized = JSON.stringify(value);
+    return typeof serialized === "string" ? Buffer.byteLength(serialized) : 0;
+  } catch {
+    return maxApiCacheBytes + 1;
   }
 }
 
 function deleteCached(cache, key) {
+  const entry = cache.get(key);
+  if (!entry) return false;
   cache.delete(key);
+  cacheByteCounts.set(cache, Math.max(0, (cacheByteCounts.get(cache) || 0) - (entry.bytes || 0)));
+  return true;
+}
+
+function trimCache(cache, maxEntries, maxBytes) {
+  let bytes = cacheByteCounts.get(cache) || 0;
+  while (cache.size > maxEntries || bytes > maxBytes) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey === undefined) break;
+    const oldest = cache.get(oldestKey);
+    cache.delete(oldestKey);
+    bytes = Math.max(0, bytes - (oldest?.bytes || 0));
+  }
+  cacheByteCounts.set(cache, bytes);
+}
+
+function setCached(cache, key, value, ttlMs = apiCacheTtlMs, maxEntries = maxApiCacheEntries, maxBytes = maxApiCacheBytes) {
+  deleteCached(cache, key);
+  const entry = {
+    value,
+    expiresAt: Date.now() + ttlMs,
+    bytes: 0,
+  };
+  cache.set(key, entry);
+
+  if (value && typeof value.then === "function") {
+    Promise.resolve(value).then((resolvedValue) => {
+      if (cache.get(key) !== entry) return;
+      entry.bytes = cacheValueBytes(resolvedValue);
+      cacheByteCounts.set(cache, (cacheByteCounts.get(cache) || 0) + entry.bytes);
+      trimCache(cache, maxEntries, maxBytes);
+    }, () => undefined);
+  } else {
+    entry.bytes = cacheValueBytes(value);
+    cacheByteCounts.set(cache, (cacheByteCounts.get(cache) || 0) + entry.bytes);
+  }
+  trimCache(cache, maxEntries, maxBytes);
 }
 
 async function serveRebaseEnzymes(request, response) {
@@ -495,7 +539,7 @@ async function serveAppUpdateCheck(response) {
       }));
       return;
     }
-    if (!isTrustedUpdateUrl(manifestUrl)) {
+    if (!isTrustedManifestUrl(manifestUrl)) {
       response.writeHead(400, {
         ...securityHeaders,
         "Content-Type": "application/json; charset=utf-8",
@@ -505,15 +549,22 @@ async function serveAppUpdateCheck(response) {
         configured: true,
         currentVersion,
         updateAvailable: false,
-        error: "Update manifest must be an HTTPS GitHub URL",
+        error: "Update manifest must be a raw HTTPS file from the TrakCut GitHub repository",
       }));
       return;
     }
 
     const manifest = JSON.parse(await fetchText(manifestUrl));
-    const latestVersion = String(manifest.version || manifest.latestVersion || "");
-    const requestedDownloadUrl = manifest.downloadUrl || manifest.url || manifest.releaseUrl || "";
+    const versionCandidate = String(manifest.version || manifest.latestVersion || "");
+    const latestVersion = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(versionCandidate) ? versionCandidate : "";
+    const requestedDownloadUrl = manifest.downloadUrl || "";
     const requestedReleaseUrl = manifest.releaseUrl || "";
+    const sha256 = String(manifest.sha256 || "").trim().toLowerCase();
+    const trustedDownloadUrl = latestVersion &&
+      isTrustedReleaseAssetUrl(requestedDownloadUrl, latestVersion) &&
+      /^[a-f0-9]{64}$/.test(sha256)
+      ? requestedDownloadUrl
+      : "";
     response.writeHead(200, {
       ...securityHeaders,
       "Content-Type": "application/json; charset=utf-8",
@@ -524,9 +575,10 @@ async function serveAppUpdateCheck(response) {
       currentVersion,
       latestVersion,
       updateAvailable: compareVersions(latestVersion, currentVersion) > 0,
-      downloadUrl: isTrustedUpdateUrl(requestedDownloadUrl) ? requestedDownloadUrl : "",
-      releaseUrl: isTrustedUpdateUrl(requestedReleaseUrl) ? requestedReleaseUrl : "",
-      notes: manifest.notes || "",
+      downloadUrl: trustedDownloadUrl,
+      sha256: trustedDownloadUrl ? sha256 : "",
+      releaseUrl: latestVersion && isTrustedReleasePageUrl(requestedReleaseUrl, latestVersion) ? requestedReleaseUrl : "",
+      notes: typeof manifest.notes === "string" ? manifest.notes.slice(0, 2000) : "",
     }));
   } catch (error) {
     response.writeHead(502, { ...securityHeaders, "Content-Type": "application/json; charset=utf-8" });
@@ -562,13 +614,61 @@ function isHttpsUrl(value) {
   }
 }
 
-function isTrustedUpdateUrl(value) {
+function parseTrustedUpdateUrl(value) {
   try {
     const parsed = new URL(value);
-    return parsed.protocol === "https:" && !parsed.username && !parsed.password && trustedUpdateHosts.has(parsed.hostname);
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.port || parsed.search || parsed.hash) {
+      return null;
+    }
+
+    const segments = decodeURIComponent(parsed.pathname).split("/");
+    if (segments[1]?.toLowerCase() !== trustedUpdateOwner.toLowerCase() ||
+        segments[2]?.toLowerCase() !== trustedUpdateRepository.toLowerCase() ||
+        segments.some((segment) => segment === "." || segment === ".." || segment.includes("\\"))) {
+      return null;
+    }
+    return { parsed, segments };
   } catch {
-    return false;
+    return null;
   }
+}
+
+function isTrustedManifestUrl(value) {
+  const updateUrl = parseTrustedUpdateUrl(value);
+  return Boolean(updateUrl &&
+    updateUrl.parsed.hostname === "raw.githubusercontent.com" &&
+    updateUrl.segments.length === 5 &&
+    updateUrl.segments[3] === "main" &&
+    updateUrl.segments[4] === "latest.json");
+}
+
+function isTrustedReleaseAssetUrl(value, version) {
+  const updateUrl = parseTrustedUpdateUrl(value);
+  const pathVersion = updateUrl?.segments[5]?.match(/^v(\d{1,4}\.\d{1,4}\.\d{1,4})$/)?.[1];
+  const expectedVersion = version == null ? pathVersion : String(version);
+  return Boolean(pathVersion && pathVersion === expectedVersion && updateUrl &&
+    updateUrl.parsed.hostname === "github.com" &&
+    updateUrl.segments.length === 7 &&
+    updateUrl.segments[3] === "releases" &&
+    updateUrl.segments[4] === "download" &&
+    updateUrl.segments[5] === `v${pathVersion}` &&
+    updateUrl.segments[6] === `TrakCut-Setup-${pathVersion}.exe`);
+}
+
+function isTrustedReleasePageUrl(value, version) {
+  const updateUrl = parseTrustedUpdateUrl(value);
+  const pathVersion = updateUrl?.segments[5]?.match(/^v(\d{1,4}\.\d{1,4}\.\d{1,4})$/)?.[1];
+  const expectedVersion = version == null ? pathVersion : String(version);
+  return Boolean(pathVersion && pathVersion === expectedVersion && updateUrl &&
+    updateUrl.parsed.hostname === "github.com" &&
+    updateUrl.segments.length === 6 &&
+    updateUrl.segments[3] === "releases" &&
+    updateUrl.segments[4] === "tag" &&
+    updateUrl.segments[5] === `v${pathVersion}`);
+}
+
+function isTrustedUpdateUrl(value) {
+  return isTrustedManifestUrl(value) || isTrustedReleaseAssetUrl(value) || isTrustedReleasePageUrl(value);
 }
 
 function compareVersions(a, b) {
@@ -917,6 +1017,44 @@ async function servePubmedRs(request, response) {
   }
 }
 
+const maxEnsemblRegionLength = 1_000_000;
+const allowedEnsemblFeatures = new Set(["cds", "exon", "gene", "regulatory", "transcript"]);
+
+function regionPathWithinLimit(remotePath, pattern) {
+  const match = pattern.exec(remotePath);
+  if (!match) return false;
+  const start = Number(match[1]);
+  const end = Number(match[2]);
+  return Number.isSafeInteger(start) && Number.isSafeInteger(end) &&
+    start >= 1 && end >= start && end - start + 1 <= maxEnsemblRegionLength;
+}
+
+function isAllowedEnsemblRequest(remotePath, searchParams) {
+  if (/^\/variation\/human\/rs\d{1,12}$/i.test(remotePath)) {
+    if (searchParams.size === 0) return true;
+    return searchParams.size === 1 &&
+      searchParams.getAll("content-type").length === 1 &&
+      searchParams.get("content-type") === "application/json";
+  }
+
+  if (regionPathWithinLimit(
+    remotePath,
+    /^\/sequence\/region\/human\/[A-Za-z0-9_.-]{1,32}:(\d+)\.\.(\d+):1$/,
+  )) {
+    return searchParams.size === 0;
+  }
+
+  if (regionPathWithinLimit(
+    remotePath,
+    /^\/overlap\/region\/human\/[A-Za-z0-9_.-]{1,32}:(\d+)-(\d+)$/,
+  )) {
+    const features = searchParams.getAll("feature");
+    return searchParams.size === 1 && features.length === 1 && allowedEnsemblFeatures.has(features[0]);
+  }
+
+  return /^\/lookup\/id\/[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$/i.test(remotePath) && searchParams.size === 0;
+}
+
 async function serveEnsemblProxy(request, response) {
   try {
     const parsed = new URL(request.url, "http://localhost");
@@ -926,13 +1064,7 @@ async function serveEnsemblProxy(request, response) {
       response.end(JSON.stringify({ error: "Invalid Ensembl path" }));
       return;
     }
-    const allowedPath = [
-      "/variation/human/",
-      "/sequence/region/human/",
-      "/overlap/region/human/",
-      "/lookup/id/",
-    ].some((prefix) => remotePath.startsWith(prefix));
-    if (!allowedPath || !/^[A-Za-z0-9_./:;,+%-]+$/.test(remotePath) || !/^[?A-Za-z0-9_=&,+%-]*$/.test(parsed.search)) {
+    if (!isAllowedEnsemblRequest(remotePath, parsed.searchParams)) {
       response.writeHead(403, { ...securityHeaders, "Content-Type": "application/json; charset=utf-8" });
       response.end(JSON.stringify({ error: "Unsupported Ensembl proxy path" }));
       return;
@@ -1673,6 +1805,9 @@ if (require.main === module) {
 module.exports = {
   startServer,
   stopServer,
+  clientAddress,
+  getCached,
+  setCached,
   parseEmbossEnzymes,
   parseType2CommercialAvailability,
   parseSupplierCodes,
@@ -1680,4 +1815,8 @@ module.exports = {
   parseNcbiGlobalFrequencies,
   fetchText,
   isTrustedUpdateUrl,
+  isTrustedManifestUrl,
+  isTrustedReleaseAssetUrl,
+  isTrustedReleasePageUrl,
+  isAllowedEnsemblRequest,
 };

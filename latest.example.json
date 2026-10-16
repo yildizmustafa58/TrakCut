@@ -1,6 +1,7 @@
 {
-  "version": "0.2.8",
-  "downloadUrl": "https://github.com/YOUR-GITHUB-USER/YOUR-REPO/releases/download/v0.2.8/TrakCut-Setup-0.2.8.exe",
-  "releaseUrl": "https://github.com/YOUR-GITHUB-USER/YOUR-REPO/releases/tag/v0.2.8",
-  "notes": "Security hardening: HTTPS-only data sources, protected API rates, and updated Electron dependencies."
+  "version": "0.2.9",
+  "downloadUrl": "https://github.com/yildizmustafa58/TrakCut/releases/download/v0.2.9/TrakCut-Setup-0.2.9.exe",
+  "releaseUrl": "https://github.com/yildizmustafa58/TrakCut/releases/tag/v0.2.9",
+  "sha256": "REPLACE_WITH_64_CHARACTER_SHA256",
+  "notes": "Security hardening: strict update-manifest validation, bounded remote resources, and restricted Ensembl proxy queries."
 }
