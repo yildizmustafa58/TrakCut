@@ -28,6 +28,7 @@ $requiredFiles = @(
   'README.md', 'Install-TrakCutPilot.ps1', 'Update-TrakCutPilot.ps1',
   'Run-TrakCutPilot.ps1', 'Measure-TrakCutPilot.ps1', 'Uninstall-TrakCutPilot.ps1',
   'assets\offline-variants.json', 'assets\rebase-enzymes.json',
+  'assets\zerossl-ecc-dv-ssl-ca-2.pem',
   'assets\trackcut.ico', 'assets\trackcut.png'
 )
 foreach ($relativePath in $requiredFiles) {

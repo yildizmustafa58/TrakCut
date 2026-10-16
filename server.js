@@ -1,5 +1,7 @@
 const http = require("http");
 const https = require("https");
+const tls = require("tls");
+const { X509Certificate } = require("crypto");
 const net = require("net");
 const fs = require("fs");
 const path = require("path");
@@ -26,6 +28,27 @@ const trustedUpdateHosts = new Set(["github.com", "objects.githubusercontent.com
 const bundledEnzymeCachePath = path.join(root, "assets", "rebase-enzymes.json");
 const runtimeCacheDir = process.env.TRAKCUT_CACHE_DIR || path.join(root, ".cache");
 const runtimeEnzymeCachePath = path.join(runtimeCacheDir, "rebase-enzymes.json");
+const rebaseIssuerCertificatePath = path.join(root, "assets", "zerossl-ecc-dv-ssl-ca-2.pem");
+const rebaseIssuerCertificate = new X509Certificate(fs.readFileSync(rebaseIssuerCertificatePath, "utf8"));
+const expectedRebaseIssuerFingerprint = "BE:C8:4F:CE:0D:AA:42:3F:3B:3E:ED:38:EA:48:06:6C:C5:61:8F:52:44:AD:65:CD:9F:86:24:A8:13:FA:4C:3D";
+const defaultCaCertificates = typeof tls.getCACertificates === "function"
+  ? tls.getCACertificates("default")
+  : tls.rootCertificates;
+const isRebaseIssuerSignedByTrustedRoot = defaultCaCertificates.some((pem) => {
+  const rootCertificate = new X509Certificate(pem);
+  return rebaseIssuerCertificate.issuer === rootCertificate.subject &&
+    rebaseIssuerCertificate.verify(rootCertificate.publicKey);
+});
+if (!rebaseIssuerCertificate.ca ||
+    rebaseIssuerCertificate.fingerprint256 !== expectedRebaseIssuerFingerprint ||
+    Date.parse(rebaseIssuerCertificate.validFrom) > Date.now() ||
+    Date.parse(rebaseIssuerCertificate.validTo) < Date.now() ||
+    !isRebaseIssuerSignedByTrustedRoot) {
+  throw new Error("Bundled REBASE certificate chain does not match its verified fingerprint");
+}
+const rebaseHttpsAgent = new https.Agent({
+  ca: [...defaultCaCertificates, rebaseIssuerCertificate.toString()],
+});
 const apiRateLimitWindowMs = 60 * 1000;
 const apiRateLimitMaxBuckets = 10000;
 const apiRateLimits = new Map();
@@ -1480,13 +1503,20 @@ function fetchText(url, timeoutMs = remoteTimeoutMs) {
       settle(reject, error, remoteResponse);
     };
 
+    const requestOptions = {
+      headers: {
+        Accept: targetUrl.hostname === new URL(ensemblBaseUrl).hostname ? "application/json" : "*/*",
+        "User-Agent": "TrakCut/0.2.8 (myildiz@live.com)",
+      },
+    };
+    if (targetUrl.hostname === "rebase.neb.com" && (!targetUrl.port || targetUrl.port === "443")) {
+      // NEB currently omits this intermediate; pin the verified issuer only for this host.
+      // The peer certificate, hostname, validity period, and TLS signature are still checked.
+      requestOptions.agent = rebaseHttpsAgent;
+    }
+
     const remoteRequest = https
-      .get(url, {
-        headers: {
-          Accept: targetUrl.hostname === new URL(ensemblBaseUrl).hostname ? "application/json" : "*/*",
-          "User-Agent": "TrakCut/0.2.8 (myildiz@live.com)",
-        },
-      }, (remoteResponse) => {
+      .get(url, requestOptions, (remoteResponse) => {
         if (remoteResponse.statusCode < 200 || remoteResponse.statusCode >= 300) {
           fail(new Error(`Uzak servis yanıtı başarısız: ${remoteResponse.statusCode}`), remoteResponse);
           return;

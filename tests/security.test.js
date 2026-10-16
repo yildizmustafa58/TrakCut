@@ -2,6 +2,8 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const tls = require("node:tls");
+const { X509Certificate } = require("node:crypto");
 const test = require("node:test");
 
 const cacheRoot = fs.mkdtempSync(path.join(os.tmpdir(), "trakcut-security-"));
@@ -16,6 +18,13 @@ fs.writeFileSync(
 const { fetchText, isTrustedUpdateUrl, startServer, stopServer } = require("../server");
 
 test("security controls reject plaintext upstreams and ignore legacy catalogs", async (t) => {
+  const issuerCertificate = new X509Certificate(
+    fs.readFileSync(path.join(__dirname, "..", "assets", "zerossl-ecc-dv-ssl-ca-2.pem"), "utf8"),
+  );
+  const trustedRoots = tls.getCACertificates("default").map((pem) => new X509Certificate(pem));
+  assert.equal(issuerCertificate.fingerprint256, "BE:C8:4F:CE:0D:AA:42:3F:3B:3E:ED:38:EA:48:06:6C:C5:61:8F:52:44:AD:65:CD:9F:86:24:A8:13:FA:4C:3D");
+  assert.ok(trustedRoots.some((root) => issuerCertificate.issuer === root.subject && issuerCertificate.verify(root.publicKey)));
+
   const service = await startServer({ host: "127.0.0.1", port: 0 });
   t.after(async () => {
     await stopServer();
