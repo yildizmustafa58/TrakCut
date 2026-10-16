@@ -4,6 +4,13 @@ release/
 dist/
 *.log
 npm-debug.log*
+# Signing credentials stay outside source control.
+*.pfx
+*.p12
+*.key
+.env
+.env.*
+!.env.example
 TrakCut-*.exe
 *.blockmap
 

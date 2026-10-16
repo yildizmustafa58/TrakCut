@@ -216,7 +216,7 @@ test("security controls reject plaintext upstreams and ignore legacy catalogs", 
     request.on("error", reject);
     request.end();
   });
-  assert.equal(traversalResponse.status, 403);
+  assert.equal(traversalResponse.status, 400);
   assert.equal(traversalResponse.body.includes("createServer"), false);
 
   await assert.rejects(fetchText("http://127.0.0.1:1/plaintext"), /HTTPS/);

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Mustafa Yildiz. All rights reserved. See LICENSE.
 const http = require("http");
 const https = require("https");
 const tls = require("tls");
@@ -11,6 +12,8 @@ const zlib = require("zlib");
 const defaultHost = process.env.HOST || "0.0.0.0";
 const defaultPort = Number(process.env.PORT) || 4173;
 const root = __dirname;
+const resolvedStaticRoot = fs.realpathSync(root);
+const resolvedAssetsRoot = path.join(resolvedStaticRoot, "assets");
 const maxRemoteBytes = 8 * 1024 * 1024;
 const maxRequestUrlLength = 2048;
 const remoteTimeoutMs = 45000;
@@ -228,7 +231,12 @@ function applyApiRateLimit(request, response, requestPath) {
   return true;
 }
 
-const server = http.createServer((request, response) => {
+const server = http.createServer({
+  headersTimeout: 10_000,
+  requestTimeout: 15_000,
+  keepAliveTimeout: 5_000,
+  connectionsCheckingInterval: 1_000,
+}, (request, response) => {
   const rateLimitAddress = normalizeRateLimitAddress(clientAddress(request));
   requestContext.run({ rateLimitAddress }, () => handleRequest(request, response));
 });
@@ -260,6 +268,21 @@ function handleRequest(request, response) {
       "Content-Type": "text/plain; charset=utf-8",
     });
     response.end("Method not allowed");
+    return;
+  }
+
+  let decodedRequestPath;
+  try {
+    decodedRequestPath = decodeURIComponent(String(request.url || "").split("?", 1)[0]);
+  } catch {
+    sendTextError(response, 400, "Bad request");
+    return;
+  }
+  if (!decodedRequestPath.startsWith("/") || decodedRequestPath.startsWith("//") ||
+      /[\\\u0000-\u001f\u007f]/.test(decodedRequestPath) ||
+      /%[a-f0-9]{2}/i.test(decodedRequestPath) ||
+      decodedRequestPath.split("/").some((segment) => segment === "." || segment === "..")) {
+    sendTextError(response, 400, "Bad request");
     return;
   }
 
@@ -313,70 +336,71 @@ function handleRequest(request, response) {
     return;
   }
 
-  let requestPath;
-  try {
-    requestPath = request.url === "/" ? "/index.html" : decodeURIComponent(request.url.split("?")[0]);
-    if (requestPath === "/") {
-      requestPath = "/index.html";
-    }
-  } catch {
-    response.writeHead(400, {
-      ...securityHeaders,
-      "Content-Type": "text/plain; charset=utf-8",
-    });
-    response.end("Bad request");
-    return;
-  }
+  const requestPath = decodedRequestPath === "/" ? "/index.html" : decodedRequestPath;
+  void serveStaticFile(request, response, requestPath);
+}
 
-  if (!requestPath.startsWith("/")) {
-    response.writeHead(400, {
-      ...securityHeaders,
-      "Content-Type": "text/plain; charset=utf-8",
-    });
-    response.end("Bad request");
-    return;
-  }
-
+async function serveStaticFile(request, response, requestPath) {
   if (!isPublicStaticPath(requestPath)) {
-    response.writeHead(404, {
-      ...securityHeaders,
-      "Content-Type": "text/plain; charset=utf-8",
-    });
-    response.end("Not found");
+    sendTextError(response, 404, "Not found");
     return;
   }
 
   const filePath = path.resolve(root, `.${requestPath}`);
-  const relativePath = path.relative(root, filePath);
-  const canonicalRequestPath = `/${relativePath.split(path.sep).join("/")}`;
+  const isAssetRequest = requestPath.startsWith("/assets/");
 
-  if (relativePath.startsWith("..") || path.isAbsolute(relativePath) || !isPublicStaticPath(canonicalRequestPath)) {
-    response.writeHead(403, {
-      ...securityHeaders,
-      "Content-Type": "text/plain; charset=utf-8",
-    });
-    response.end("Forbidden");
+  if (!isPathWithin(root, filePath) || (isAssetRequest && !isPathWithin(path.join(root, "assets"), filePath))) {
+    sendTextError(response, 403, "Forbidden");
     return;
   }
 
-  fs.readFile(filePath, (error, data) => {
-    if (error) {
-      response.writeHead(404, {
-        ...securityHeaders,
-        "Content-Type": "text/plain; charset=utf-8",
-      });
-      response.end("Not found");
+  try {
+    const realFilePath = await fs.promises.realpath(filePath);
+    const relativePath = path.relative(resolvedStaticRoot, realFilePath);
+    const canonicalRequestPath = `/${relativePath.split(path.sep).join("/")}`;
+    if (!isPathWithin(resolvedStaticRoot, realFilePath) ||
+        (isAssetRequest && !isPathWithin(resolvedAssetsRoot, realFilePath)) ||
+        !isPublicStaticPath(canonicalRequestPath)) {
+      sendTextError(response, 403, "Forbidden");
       return;
     }
 
+    const data = await fs.promises.readFile(realFilePath);
+    if (response.destroyed) return;
     const contentType = mimeTypes[path.extname(canonicalRequestPath)] || "text/plain; charset=utf-8";
     sendBody(request, response, 200, {
       ...securityHeaders,
       ...(contentType.startsWith("text/html") ? { "Content-Security-Policy": contentSecurityPolicy } : {}),
       "Content-Type": contentType,
       "Cache-Control": cacheControlForPath(canonicalRequestPath, contentType),
-    }, data, filePath);
+    }, data, realFilePath);
+  } catch (error) {
+    if (["ENOENT", "ENOTDIR", "EISDIR", "EACCES", "EPERM"].includes(error.code)) {
+      sendTextError(response, 404, "Not found");
+    } else {
+      logServerError("Static file read", error);
+      sendTextError(response, 500, "Request could not be completed");
+    }
+  }
+}
+
+function isPathWithin(basePath, targetPath) {
+  const relativePath = path.relative(basePath, targetPath);
+  return relativePath !== ".." && !relativePath.startsWith(`..${path.sep}`) && !path.isAbsolute(relativePath);
+}
+
+function sendTextError(response, status, message) {
+  if (response.destroyed) return;
+  if (response.headersSent) {
+    response.destroy();
+    return;
+  }
+  response.writeHead(status, {
+    ...securityHeaders,
+    "Content-Type": "text/plain; charset=utf-8",
+    "Cache-Control": "no-store",
   });
+  response.end(message);
 }
 
 function isPublicStaticPath(requestPath) {

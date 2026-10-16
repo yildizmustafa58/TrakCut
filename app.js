@@ -1,4 +1,5 @@
-﻿const snpDatabase = {
+﻿// Copyright (c) 2026 Mustafa Yildiz. All rights reserved. See LICENSE.
+const snpDatabase = {
   rs1801133: {
     id: "rs1801133",
     gene: "MTHFR",

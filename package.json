@@ -1,8 +1,9 @@
 {
   "name": "trakcut",
-  "version": "0.2.10",
+  "version": "0.2.11",
   "description": "TrakCut SNP-RFLP design platform.",
   "private": true,
+  "license": "UNLICENSED",
   "author": {
     "name": "YıldızLab",
     "email": "myildiz@live.com"
@@ -19,7 +20,9 @@
     "start": "node server.js",
     "test": "node --test",
     "desktop": "electron .",
-    "dist": "electron-builder --win nsis --publish never"
+    "dist": "electron-builder --win nsis --publish never",
+    "postdist": "node scripts/create-provenance.cjs --require-installer",
+    "provenance": "node scripts/create-provenance.cjs"
   },
   "engines": {
     "node": ">=24.0.0"
@@ -41,6 +44,7 @@
       "output": "release"
     },
     "files": [
+      "LICENSE",
       "index.html",
       "styles.css",
       "app.js",

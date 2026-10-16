@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Mustafa Yildiz. All rights reserved. See LICENSE.
 const path = require("path");
 const { app, BrowserWindow, Menu, dialog, shell } = require("electron");
 const { startServer, stopServer } = require("../server");
