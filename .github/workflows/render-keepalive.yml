@@ -11,8 +11,17 @@ jobs:
     if: ${{ vars.TRAKCUT_RENDER_URL != '' }}
     steps:
       - name: Ping TrakCut health endpoint
+        env:
+          TRAKCUT_RENDER_URL: ${{ vars.TRAKCUT_RENDER_URL }}
         run: |
+          case "$TRAKCUT_RENDER_URL" in
+            https://trakcut.onrender.com|https://trakcut.onrender.com/) ;;
+            *)
+              echo "TRAKCUT_RENDER_URL must be https://trakcut.onrender.com" >&2
+              exit 1
+              ;;
+          esac
           curl --fail --silent --show-error \
             --connect-timeout 20 --max-time 90 \
             --retry 2 --retry-delay 15 --retry-all-errors \
-            "${{ vars.TRAKCUT_RENDER_URL }}/api/health"
+            "${TRAKCUT_RENDER_URL%/}/api/health"

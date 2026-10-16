@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.2.7-0f766e">
-  <img alt="Node" src="https://img.shields.io/badge/node-%3E%3D20-2563eb">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.2.8-0f766e">
+  <img alt="Node" src="https://img.shields.io/badge/node-%3E%3D24-2563eb">
   <img alt="Electron" src="https://img.shields.io/badge/desktop-Electron-7c3aed">
   <img alt="Publisher" src="https://img.shields.io/badge/publisher-Y%C4%B1ld%C4%B1zLab-f97316">
 </p>
@@ -48,6 +48,8 @@ Restriction motifs are checked on both DNA strands, which is important because n
 
 ## Local Web Run
 
+Use Node.js 24 LTS or newer.
+
 ```bash
 npm install
 npm start
@@ -69,7 +71,7 @@ npm run dist
 The Windows installer is written to:
 
 ```text
-release/TrakCut-Setup-0.2.7.exe
+release/TrakCut-Setup-0.2.8.exe
 ```
 
 ## GitHub + Render Deployment
@@ -92,10 +94,12 @@ Then create a Render Web Service from that repository.
 Recommended Render settings:
 
 ```text
-Environment: Node
-Build command: npm install
+Environment: Node 24 (LTS)
+Build command: npm ci --omit=dev
 Start command: npm start
 ```
+
+Render configures `CF-Connecting-IP` as the trusted client address for API throttling. On another reverse proxy, set `TRAKCUT_TRUSTED_CLIENT_IP_HEADER` only to a header that the proxy overwrites with the verified client IP; never trust a client-supplied forwarding header. All outbound data requests require HTTPS, and remote API requests are rate- and concurrency-limited.
 
 If Render keeps showing an older build, use:
 
@@ -109,14 +113,14 @@ For a separate, always-on Windows PC, use the packaged web service rather than k
 
 ## Updating REBASE Enzyme Data
 
-In the interface, use the refresh icon beside the enzyme set selector. It updates the bundled enzyme data cache when the backend has access to REBASE data.
+In the interface, use the refresh icon beside the enzyme set selector. TrakCut only contacts REBASE over HTTPS; if a verified connection is unavailable, it keeps using the bundled enzyme snapshot. The legacy browser and server caches from earlier HTTP-based versions are intentionally ignored. Refresh attempts are shared and limited to one per ten minutes.
 
 ## Desktop Update Manifest
 
 The desktop app can check a GitHub-hosted manifest from `About > Check for updates`.
 
-1. Create a GitHub Release such as `v0.2.7`.
-2. Upload `release/TrakCut-Setup-0.2.7.exe` to that release.
+1. Create a GitHub Release such as `v0.2.8`.
+2. Upload `release/TrakCut-Setup-0.2.8.exe` to that release.
 3. Copy `latest.example.json` to `latest.json`.
 4. Replace `downloadUrl` and `releaseUrl` with your real GitHub release URLs.
 5. Put the raw GitHub URL of `latest.json` into `package.json` under:
@@ -127,7 +131,7 @@ The desktop app can check a GitHub-hosted manifest from `About > Check for updat
 
 6. Rebuild the desktop installer once.
 
-Windows may still show "Unknown publisher" unless the installer is signed with a valid code-signing certificate. The project metadata identifies the publisher as YıldızLab, but certificate signing is a separate Windows security requirement.
+The update checker accepts HTTPS manifests and GitHub-hosted download/release links only. Windows may still show "Unknown publisher" unless the installer is signed with a valid code-signing certificate. The project metadata identifies the publisher as YıldızLab, but certificate signing is a separate Windows security requirement.
 
 ## Contact
 

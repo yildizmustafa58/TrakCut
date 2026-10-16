@@ -21,6 +21,11 @@ $relativeFiles = @(
 if (-not (Test-Path -LiteralPath $installRoot -PathType Container)) {
   throw "Pilot installation not found in $installRoot. Run Install-TrakCutPilot.ps1 instead."
 }
+$icaclsPath = Join-Path $env:SystemRoot 'System32\icacls.exe'
+& $icaclsPath $installRoot /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' /T /C | Out-Null
+if ($LASTEXITCODE -ne 0) {
+  throw 'Could not secure the pilot folder permissions. No update files were changed.'
+}
 if ([IO.Path]::GetFullPath($sourceRoot).TrimEnd('\') -ieq [IO.Path]::GetFullPath($installRoot).TrimEnd('\')) {
   throw 'Run this updater from a newly extracted pilot ZIP, not from the installed folder.'
 }

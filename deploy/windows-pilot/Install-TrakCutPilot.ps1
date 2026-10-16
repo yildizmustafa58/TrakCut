@@ -38,20 +38,26 @@ foreach ($relativePath in $requiredFiles) {
 
 $nodePath = Join-Path $env:ProgramFiles 'nodejs\node.exe'
 if (-not (Test-Path -LiteralPath $nodePath -PathType Leaf)) {
-  throw 'Install Node.js 20 or newer for all users before running this installer.'
+  throw 'Install Node.js 24 LTS or newer for all users before running this installer.'
 }
 $nodeVersion = & $nodePath --version
-if ($LASTEXITCODE -ne 0 -or $nodeVersion -notmatch '^v(\d+)\.') {
+if ($LASTEXITCODE -ne 0 -or $nodeVersion -notmatch '^v(\d+\.\d+\.\d+)$') {
   throw 'Node.js version could not be checked.'
 }
-if ([int]$Matches[1] -lt 20) {
-  throw "Node.js 20 or newer is required; found $nodeVersion."
+$parsedNodeVersion = [version]$Matches[1]
+if ($parsedNodeVersion -lt [version]'24.0.0') {
+  throw "Node.js 24 LTS or newer is required; found $nodeVersion."
 }
 if (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue) {
   throw "Port $Port is already in use. Choose another port with -Port."
 }
 
 New-Item -ItemType Directory -Path $installRoot -ErrorAction Stop | Out-Null
+$icaclsPath = Join-Path $env:SystemRoot 'System32\icacls.exe'
+& $icaclsPath $installRoot /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' | Out-Null
+if ($LASTEXITCODE -ne 0) {
+  throw 'Could not secure the pilot folder permissions. No scheduled tasks were created.'
+}
 New-Item -ItemType Directory -Path (Join-Path $installRoot 'assets') | Out-Null
 New-Item -ItemType Directory -Path (Join-Path $installRoot 'data') | Out-Null
 New-Item -ItemType Directory -Path (Join-Path $installRoot 'logs') | Out-Null

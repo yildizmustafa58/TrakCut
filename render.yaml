@@ -3,8 +3,10 @@ services:
     name: trakcut
     runtime: node
     plan: free
-    buildCommand: npm install
+    buildCommand: npm ci --omit=dev
     startCommand: npm start
     envVars:
       - key: NODE_VERSION
-        value: 20
+        value: 24
+      - key: TRAKCUT_TRUSTED_CLIENT_IP_HEADER
+        value: cf-connecting-ip

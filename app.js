@@ -210,7 +210,7 @@ const snpResultCache = new Map();
 const ncbiAlleleCache = new Map();
 const pubmedCache = new Map();
 const MAX_CLIENT_CACHE_ENTRIES = 250;
-const ENZYME_STORAGE_KEY = "trakcutEnzymeCatalogV1";
+const ENZYME_STORAGE_KEY = "trakcutEnzymeCatalogV2";
 
 const translations = {
   tr: {
@@ -312,9 +312,11 @@ const translations = {
     aboutOk: "Tamam",
     aboutUpdateIdle: "Henüz güncelleme kontrolü yapılmadı.",
     downloadUpdate: "Güncellemeyi indir",
-    updatingEnzymes: "REBASE enzim verisi güncelleniyor...",
+    updatingEnzymes: "REBASE enzim verisi güvenli HTTPS bağlantısıyla güncelleniyor...",
     enzymeUpdateDone: "Enzim verisi güncellendi; {count} enzim hazır.",
     enzymeUpdateError: "Enzim verisi güncellenemedi: {message}",
+    enzymeUpdateCooldown: "Güvenli güncelleme aralığı dolmadı; mevcut {count} enzimlik katalog kullanılmaya devam ediyor.",
+    enzymeUpdateSecureFallback: "Güvenli REBASE bağlantısı şu anda kullanılamıyor; mevcut {count} enzimlik katalog korundu.",
     checkingAppUpdate: "Program güncellemesi kontrol ediliyor...",
     appUpdateNotConfigured: "Program güncellemesi için yayın adresi henüz tanımlı değil. Yeni installer yayınlandığında bu kontrol otomatik güncellemeye bağlanabilir.",
     appUpdateCurrent: "TrakCut güncel görünüyor. Sürüm: {version}",
@@ -505,9 +507,11 @@ const translations = {
     aboutOk: "OK",
     aboutUpdateIdle: "No update check has been run yet.",
     downloadUpdate: "Download update",
-    updatingEnzymes: "Updating REBASE enzyme data...",
+    updatingEnzymes: "Updating REBASE enzyme data over a secure HTTPS connection...",
     enzymeUpdateDone: "Enzyme data updated; {count} enzymes are ready.",
     enzymeUpdateError: "Enzyme data could not be updated: {message}",
+    enzymeUpdateCooldown: "The secure update interval has not elapsed; the current {count}-enzyme catalog remains active.",
+    enzymeUpdateSecureFallback: "The secure REBASE connection is unavailable; the current {count}-enzyme catalog was retained.",
     checkingAppUpdate: "Checking for app updates...",
     appUpdateNotConfigured: "No app update feed is configured yet. When a new installer feed is published, this control can be connected to automatic updates.",
     appUpdateCurrent: "TrakCut appears to be up to date. Version: {version}",
@@ -1139,6 +1143,11 @@ async function refreshEnzymeCatalogFromServer() {
     applyEnzymeCatalog(data, "rebase");
     saveEnzymeCatalogToStorage(data);
     enzymeCatalogPromise = null;
+    if (!data.updated) {
+      const messageKey = data.reason === "cooldown" ? "enzymeUpdateCooldown" : "enzymeUpdateSecureFallback";
+      setStatus(t(messageKey, { count: enzymeCatalogCount }), data.reason === "cooldown" ? "success" : "error");
+      return;
+    }
     setStatus(t("enzymeUpdateDone", { count: enzymeCatalogCount }));
   } catch (error) {
     setStatus(t("enzymeUpdateError", { message: error.message || error }), "error");
@@ -1242,9 +1251,10 @@ function updateDownloadLink(data = {}) {
 }
 
 function isSafeDownloadUrl(value) {
+  const trustedHosts = new Set(["github.com", "objects.githubusercontent.com", "raw.githubusercontent.com"]);
   try {
     const parsed = new URL(value, window.location.origin);
-    return parsed.protocol === "https:" || parsed.protocol === "http:";
+    return parsed.protocol === "https:" && !parsed.username && !parsed.password && trustedHosts.has(parsed.hostname);
   } catch {
     return false;
   }

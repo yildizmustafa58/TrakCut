@@ -1,6 +1,6 @@
 # TrakCut Windows pilot
 
-Bu paket, TrakCut web sürümünü 24 saat açık kalacak bir Windows bilgisayarda çalıştırmak içindir. Masaüstü EXE yerine Node.js sunucusunu kullanır. Kurulum için tüm kullanıcılar adına kurulmuş Node.js 20 veya üzeri ve yönetici yetkisi gerekir. Deneme bilgisayarı ağ bağlantısını korumalı ve uyku moduna geçmemelidir.
+Bu paket, TrakCut web sürümünü 24 saat açık kalacak bir Windows bilgisayarda çalıştırmak içindir. Masaüstü EXE yerine Node.js sunucusunu kullanır. Kurulum için tüm kullanıcılar adına kurulmuş Node.js 24 LTS veya üzeri ve yönetici yetkisi gerekir. Deneme bilgisayarı ağ bağlantısını korumalı ve uyku moduna geçmemelidir.
 
 1. ZIP dosyasını deneme bilgisayarında açın.
 2. Çıkan klasörde Windows PowerShell'i yönetici olarak açın.
@@ -10,9 +10,11 @@ Bu paket, TrakCut web sürümünü 24 saat açık kalacak bir Windows bilgisayar
 
 Kurucu uygulamayı %ProgramData%\TrakCutPilot klasörüne kopyalar. Windows açılışında web sunucusunu başlatan, beş dakikada bir erişimi ölçen ve günde bir kez rsID ile REBASE sorgusu yapan üç zamanlanmış görev oluşturur. Varsayılan dinleme adresi 127.0.0.1'dir. Kurulum güvenlik duvarını değiştirmez ve siteyi doğrudan internete açmaz.
 
-Ölçümler %ProgramData%\TrakCutPilot\data\pilot-metrics.csv dosyasında, sunucu çıktısı %ProgramData%\TrakCutPilot\logs\server.log dosyasında tutulur. CSV yanıt süresini, erişilebilirliği, bellek kullanımını, toplam işlemci süresini ve günlük dış veri kontrolünü içerir. Paketteki çevrimdışı rs kataloğu sınırlıdır; farklı rsID'ler için NCBI ve Ensembl erişimi gerekir. REBASE yenilemesi ayrıca HTTP bağlantısı kullanır.
+Ölçümler %ProgramData%\TrakCutPilot\data\pilot-metrics.csv dosyasında, sunucu çıktısı %ProgramData%\TrakCutPilot\logs\server.log dosyasında tutulur. CSV yanıt süresini, erişilebilirliği, bellek kullanımını, toplam işlemci süresini ve günlük dış veri kontrolünü içerir. Paketteki çevrimdışı rs kataloğu sınırlıdır; farklı rsID'ler için NCBI ve Ensembl erişimi gerekir. Enzim kataloğu paket içindeki doğrulanmış görüntüyle çalışır; canlı REBASE yenilemesi yalnızca HTTPS kaynağı kullanılabiliyorsa yapılır.
 
-Üniversite alan adıyla erişim için Bilgi İşlem'in DNS, HTTPS ve yönlendirme ayarlarını yapması gerekir. Bu aşamaya kadar uygulamayı deneme bilgisayarından yerel olarak kullanın. Farklı port için kurucuya -Port 4187 eklenebilir. Doğrudan yerel ağdan erişim gerekiyorsa -ListenAddress 0.0.0.0 seçeneği vardır; güvenlik duvarı sınırlarını Bilgi İşlem ile belirleyin.
+Üniversite alan adıyla erişim için Bilgi İşlem'in DNS, HTTPS ve yönlendirme ayarlarını yapması gerekir. Bu aşamaya kadar uygulamayı deneme bilgisayarından yerel olarak kullanın. Farklı port için kurucuya -Port 4187 eklenebilir. Varsayılan olarak yalnızca bu bilgisayarda dinler. `-ListenAddress 0.0.0.0` seçeneğini yalnızca HTTPS, erişim denetimi ve hız sınırlaması sağlayan ters vekil arkasında kullanın; uygulamanın portunu doğrudan ağa/internete açmayın. Ters vekil gerçek istemci IP'sini aktarıyorsa yalnızca vekilin üzerine yazdığı başlığı `TRAKCUT_TRUSTED_CLIENT_IP_HEADER` ile belirtin; başlığı istemciden geldiği gibi kabul etmeyin.
+
+Kurucu, `%ProgramData%\TrakCutPilot` klasöründe SYSTEM ve Administrators için yazma; Users için salt okunur/çalıştırma izinleri uygular. Güncelleme betiği de mevcut kurulumun izinlerini tekrar sınırlar. Bu klasöre uygulama dosyalarını ZIP dışından elle kopyalamayın.
 
 ## Mevcut pilotu güncelleme
 

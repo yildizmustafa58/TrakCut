@@ -1,5 +1,6 @@
 const http = require("http");
 const https = require("https");
+const net = require("net");
 const fs = require("fs");
 const path = require("path");
 const zlib = require("zlib");
@@ -14,20 +15,29 @@ const apiCacheTtlMs = 10 * 60 * 1000;
 const maxApiCacheEntries = 500;
 const maxNcbiRawCacheEntries = 25;
 const ncbiRawCacheTtlMs = 60 * 1000;
-const rebaseUrl = "http://rebase.neb.com/rebase/emboss_e.txt";
-const rebaseType2Url = "http://rebase.neb.com/rebase/type2.txt";
-const rebaseSuppliersUrl = "http://rebase.neb.com/rebase/emboss_s.txt";
+const rebaseBaseUrl = process.env.TRAKCUT_REBASE_BASE_URL || "https://rebase.neb.com/rebase/";
 const ensemblBaseUrl = "https://rest.ensembl.org";
 const ncbiRefsnpBaseUrl = "https://api.ncbi.nlm.nih.gov/variation/v0/refsnp/";
 const ncbiSnpPageBaseUrl = "https://www.ncbi.nlm.nih.gov/snp/rs";
 const pubmedSearchBaseUrl = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi";
 const pubmedFetchBaseUrl = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi";
 const geneSummaryBaseUrl = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi";
+const trustedUpdateHosts = new Set(["github.com", "objects.githubusercontent.com", "raw.githubusercontent.com"]);
 const bundledEnzymeCachePath = path.join(root, "assets", "rebase-enzymes.json");
 const runtimeCacheDir = process.env.TRAKCUT_CACHE_DIR || path.join(root, ".cache");
 const runtimeEnzymeCachePath = path.join(runtimeCacheDir, "rebase-enzymes.json");
+const apiRateLimitWindowMs = 60 * 1000;
+const apiRateLimitMaxBuckets = 10000;
+const apiRateLimits = new Map();
+const rebaseRefreshCooldownMs = 10 * 60 * 1000;
+const maxConcurrentRemoteRequests = 32;
+let activeRemoteRequests = 0;
 let enzymeCache = null;
 let enzymeRefreshPromise = null;
+let lastEnzymeRefreshAttemptAt = 0;
+let lastEnzymeRefreshSuccessAt = 0;
+let enzymeCacheSource = "REBASE bundled snapshot";
+let enzymeCacheSavedAt = null;
 const ncbiCache = new Map();
 const ncbiRawCache = new Map();
 const pubmedCache = new Map();
@@ -50,6 +60,7 @@ const securityHeaders = {
   "Referrer-Policy": "no-referrer",
   "X-Frame-Options": "DENY",
   "Cross-Origin-Resource-Policy": "same-origin",
+  "Strict-Transport-Security": "max-age=31536000",
   "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
 };
 
@@ -64,6 +75,69 @@ const contentSecurityPolicy = [
   "img-src 'self' data:",
   "connect-src 'self'",
 ].join("; ");
+
+function clientAddress(request) {
+  const headerName = String(process.env.TRAKCUT_TRUSTED_CLIENT_IP_HEADER || "").trim().toLowerCase();
+  if (/^[a-z0-9-]+$/.test(headerName)) {
+    const forwardedAddress = request.headers[headerName];
+    if (typeof forwardedAddress === "string" && net.isIP(forwardedAddress.trim())) {
+      return forwardedAddress.trim();
+    }
+  }
+  return request.socket?.remoteAddress || "unknown";
+}
+
+function rateLimitRule(requestPath) {
+  if (requestPath === "/api/rebase/refresh") {
+    return { bucket: "rebase-refresh", windowMs: rebaseRefreshCooldownMs, maxRequests: 2 };
+  }
+  if (requestPath.startsWith("/api/ensembl/")) {
+    return { bucket: "ensembl", windowMs: apiRateLimitWindowMs, maxRequests: 60 };
+  }
+  if (requestPath.startsWith("/api/pubmed/")) {
+    return { bucket: "pubmed", windowMs: apiRateLimitWindowMs, maxRequests: 30 };
+  }
+  if (requestPath.startsWith("/api/ncbi/")) {
+    return { bucket: "ncbi", windowMs: apiRateLimitWindowMs, maxRequests: 60 };
+  }
+  if (requestPath === "/api/health") {
+    return { bucket: "health", windowMs: apiRateLimitWindowMs, maxRequests: 120 };
+  }
+  return { bucket: "api", windowMs: apiRateLimitWindowMs, maxRequests: 240 };
+}
+
+function applyApiRateLimit(request, response, requestPath) {
+  const rule = rateLimitRule(requestPath);
+  const now = Date.now();
+  const key = `${clientAddress(request)}:${rule.bucket}`;
+  const current = apiRateLimits.get(key);
+  if (!current || current.resetAt <= now) {
+    apiRateLimits.set(key, { count: 1, resetAt: now + rule.windowMs });
+  } else if (current.count >= rule.maxRequests) {
+    const retryAfterSeconds = Math.max(1, Math.ceil((current.resetAt - now) / 1000));
+    response.writeHead(429, {
+      ...securityHeaders,
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+      "Retry-After": String(retryAfterSeconds),
+    });
+    response.end(JSON.stringify({ error: "İstek sınırına ulaşıldı. Daha sonra tekrar deneyin." }));
+    return false;
+  } else {
+    current.count += 1;
+  }
+
+  if (apiRateLimits.size > apiRateLimitMaxBuckets) {
+    for (const [bucketKey, bucket] of apiRateLimits) {
+      if (bucket.resetAt <= now) apiRateLimits.delete(bucketKey);
+      if (apiRateLimits.size <= apiRateLimitMaxBuckets) break;
+    }
+    while (apiRateLimits.size > apiRateLimitMaxBuckets) {
+      apiRateLimits.delete(apiRateLimits.keys().next().value);
+    }
+  }
+  return true;
+}
 
 const server = http.createServer((request, response) => {
   if (String(request.url || "").length > maxRequestUrlLength) {
@@ -82,6 +156,11 @@ const server = http.createServer((request, response) => {
       "Content-Type": "text/plain; charset=utf-8",
     });
     response.end("Method not allowed");
+    return;
+  }
+
+  const apiPath = String(request.url || "").split("?", 1)[0];
+  if (apiPath.startsWith("/api/") && !applyApiRateLimit(request, response, apiPath)) {
     return;
   }
 
@@ -286,13 +365,24 @@ async function serveRebaseEnzymes(request, response) {
     if (!enzymeCache) {
       enzymeCache = loadCachedEnzymes();
       if (!enzymeCache?.length) {
-        enzymeCache = await fetchAndCacheEnzymes();
+        const refresh = await refreshEnzymeCatalog();
+        enzymeCache = refresh.enzymes;
       } else {
         refreshEnzymesInBackground();
       }
     }
+    if (!enzymeCache?.length) {
+      response.writeHead(503, { ...securityHeaders, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+      response.end(JSON.stringify({ error: "REBASE kataloğu kullanılamıyor" }));
+      return;
+    }
 
-    sendJson(request, response, 200, { source: "REBASE cached emboss_e.txt", count: enzymeCache.length, enzymes: enzymeCache }, "public, max-age=300");
+    sendJson(request, response, 200, {
+      source: enzymeCacheSource,
+      refreshedAt: enzymeCacheSavedAt,
+      count: enzymeCache.length,
+      enzymes: enzymeCache,
+    }, "public, max-age=300");
   } catch (error) {
     response.writeHead(502, { ...securityHeaders, "Content-Type": "application/json; charset=utf-8" });
     response.end(JSON.stringify({ error: error.message }));
@@ -300,39 +390,69 @@ async function serveRebaseEnzymes(request, response) {
 }
 
 function refreshEnzymesInBackground() {
-  if (enzymeRefreshPromise) {
-    return;
+  void refreshEnzymeCatalog();
+}
+
+async function refreshEnzymeCatalog() {
+  if (enzymeRefreshPromise) return enzymeRefreshPromise;
+
+  const cachedEnzymes = enzymeCache?.length ? enzymeCache : loadCachedEnzymes();
+  const now = Date.now();
+  if (lastEnzymeRefreshAttemptAt && now - lastEnzymeRefreshAttemptAt < rebaseRefreshCooldownMs) {
+    return {
+      updated: false,
+      reason: "cooldown",
+      enzymes: cachedEnzymes || [],
+      refreshedAt: lastEnzymeRefreshSuccessAt ? new Date(lastEnzymeRefreshSuccessAt).toISOString() : enzymeCacheSavedAt,
+    };
   }
+
+  lastEnzymeRefreshAttemptAt = now;
   enzymeRefreshPromise = fetchAndCacheEnzymes()
     .then((freshEnzymes) => {
-      if (Array.isArray(freshEnzymes) && freshEnzymes.length) {
-        enzymeCache = freshEnzymes;
+      if (!Array.isArray(freshEnzymes) || !freshEnzymes.length) {
+        throw new Error("REBASE boş bir katalog döndürdü");
       }
+      enzymeCache = freshEnzymes;
+      enzymeCacheSource = "REBASE HTTPS cache";
+      enzymeCacheSavedAt = new Date().toISOString();
+      lastEnzymeRefreshSuccessAt = Date.now();
+      return { updated: true, reason: "updated", enzymes: freshEnzymes, refreshedAt: enzymeCacheSavedAt };
     })
-    .catch(() => undefined)
+    .catch((error) => {
+      console.warn(`[TrakCut] Secure REBASE refresh failed: ${error.message}`);
+      return {
+        updated: false,
+        reason: "unavailable",
+        enzymes: enzymeCache?.length ? enzymeCache : cachedEnzymes || [],
+        refreshedAt: enzymeCacheSavedAt,
+      };
+    })
     .finally(() => {
       enzymeRefreshPromise = null;
     });
+
+  return enzymeRefreshPromise;
 }
 
 async function serveRebaseRefresh(response) {
-  try {
-    enzymeCache = await fetchAndCacheEnzymes();
-    response.writeHead(200, {
-      ...securityHeaders,
-      "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": "no-store",
-    });
-    response.end(JSON.stringify({
-      source: "REBASE live refresh",
-      refreshedAt: new Date().toISOString(),
-      count: enzymeCache.length,
-      enzymes: enzymeCache,
-    }));
-  } catch (error) {
-    response.writeHead(502, { ...securityHeaders, "Content-Type": "application/json; charset=utf-8" });
-    response.end(JSON.stringify({ error: error.message }));
+  const refresh = await refreshEnzymeCatalog();
+  if (!enzymeCache?.length && refresh.enzymes?.length) {
+    enzymeCache = refresh.enzymes;
   }
+  response.writeHead(200, {
+    ...securityHeaders,
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+  });
+  response.end(JSON.stringify({
+    source: refresh.updated ? "REBASE HTTPS refresh" : enzymeCacheSource,
+    updated: refresh.updated,
+    reason: refresh.reason,
+    refreshedAt: refresh.refreshedAt || enzymeCacheSavedAt,
+    count: enzymeCache?.length || refresh.enzymes?.length || 0,
+    enzymes: enzymeCache || refresh.enzymes || [],
+  }));
 }
 
 async function serveAppUpdateCheck(response) {
@@ -352,7 +472,7 @@ async function serveAppUpdateCheck(response) {
       }));
       return;
     }
-    if (!isHttpsUrl(manifestUrl)) {
+    if (!isTrustedUpdateUrl(manifestUrl)) {
       response.writeHead(400, {
         ...securityHeaders,
         "Content-Type": "application/json; charset=utf-8",
@@ -362,13 +482,15 @@ async function serveAppUpdateCheck(response) {
         configured: true,
         currentVersion,
         updateAvailable: false,
-        error: "Update manifest URL must use https",
+        error: "Update manifest must be an HTTPS GitHub URL",
       }));
       return;
     }
 
     const manifest = JSON.parse(await fetchText(manifestUrl));
     const latestVersion = String(manifest.version || manifest.latestVersion || "");
+    const requestedDownloadUrl = manifest.downloadUrl || manifest.url || manifest.releaseUrl || "";
+    const requestedReleaseUrl = manifest.releaseUrl || "";
     response.writeHead(200, {
       ...securityHeaders,
       "Content-Type": "application/json; charset=utf-8",
@@ -379,8 +501,8 @@ async function serveAppUpdateCheck(response) {
       currentVersion,
       latestVersion,
       updateAvailable: compareVersions(latestVersion, currentVersion) > 0,
-      downloadUrl: manifest.downloadUrl || manifest.url || manifest.releaseUrl || "",
-      releaseUrl: manifest.releaseUrl || "",
+      downloadUrl: isTrustedUpdateUrl(requestedDownloadUrl) ? requestedDownloadUrl : "",
+      releaseUrl: isTrustedUpdateUrl(requestedReleaseUrl) ? requestedReleaseUrl : "",
       notes: manifest.notes || "",
     }));
   } catch (error) {
@@ -417,6 +539,15 @@ function isHttpsUrl(value) {
   }
 }
 
+function isTrustedUpdateUrl(value) {
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "https:" && !parsed.username && !parsed.password && trustedUpdateHosts.has(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
 function compareVersions(a, b) {
   const left = String(a || "0").split(/[.-]/).map((part) => Number(part) || 0);
   const right = String(b || "0").split(/[.-]/).map((part) => Number(part) || 0);
@@ -428,7 +559,22 @@ function compareVersions(a, b) {
   return 0;
 }
 
+function rebaseSourceUrls() {
+  let baseUrl;
+  try {
+    baseUrl = new URL(rebaseBaseUrl);
+  } catch {
+    throw new Error("TRAKCUT_REBASE_BASE_URL geçerli bir URL değil");
+  }
+  if (baseUrl.protocol !== "https:" || baseUrl.username || baseUrl.password || baseUrl.search || baseUrl.hash) {
+    throw new Error("REBASE veri kaynağı yalnızca kimlik bilgisi içermeyen HTTPS adresi olabilir");
+  }
+  if (!baseUrl.pathname.endsWith("/")) baseUrl.pathname += "/";
+  return ["emboss_e.txt", "type2.txt", "emboss_s.txt"].map((file) => new URL(file, baseUrl).toString());
+}
+
 async function fetchAndCacheEnzymes() {
+  const [rebaseUrl, rebaseType2Url, rebaseSuppliersUrl] = rebaseSourceUrls();
   const [enzymeText, type2Text, supplierText] = await Promise.all([
     fetchText(rebaseUrl),
     fetchText(rebaseType2Url),
@@ -437,7 +583,7 @@ async function fetchAndCacheEnzymes() {
   const commercialByName = parseType2CommercialAvailability(type2Text);
   const suppliersByCode = parseSupplierCodes(supplierText);
   const parsed = parseEmbossEnzymes(enzymeText, commercialByName, suppliersByCode);
-  saveCachedEnzymes(parsed);
+  saveCachedEnzymes(parsed, rebaseUrl);
   return parsed;
 }
 
@@ -448,10 +594,18 @@ function loadCachedEnzymes() {
         continue;
       }
       const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
+      const isRuntimeCache = path.resolve(filePath) === path.resolve(runtimeEnzymeCachePath);
+      if (isRuntimeCache && (parsed.transport !== "https" || !isHttpsUrl(parsed.sourceUrl))) {
+        continue;
+      }
       if (Array.isArray(parsed?.enzymes) && parsed.enzymes.length) {
+        enzymeCacheSource = isRuntimeCache ? "REBASE HTTPS cache" : "REBASE bundled snapshot";
+        enzymeCacheSavedAt = parsed.savedAt || null;
         return parsed.enzymes;
       }
       if (Array.isArray(parsed) && parsed.length) {
+        enzymeCacheSource = isRuntimeCache ? "REBASE HTTPS cache" : "REBASE bundled snapshot";
+        enzymeCacheSavedAt = null;
         return parsed;
       }
     } catch {
@@ -461,12 +615,19 @@ function loadCachedEnzymes() {
   return null;
 }
 
-function saveCachedEnzymes(enzymes) {
+function saveCachedEnzymes(enzymes, sourceUrl) {
   try {
     fs.mkdirSync(runtimeCacheDir, { recursive: true });
     fs.writeFileSync(
       runtimeEnzymeCachePath,
-      JSON.stringify({ savedAt: new Date().toISOString(), source: "REBASE", count: enzymes.length, enzymes }),
+      JSON.stringify({
+        savedAt: new Date().toISOString(),
+        source: "REBASE",
+        transport: "https",
+        sourceUrl,
+        count: enzymes.length,
+        enzymes,
+      }),
     );
   } catch {
     // Cache writing is optional; a failed write should not block analysis.
@@ -1287,28 +1448,43 @@ function extractNearbyGene(text) {
 }
 
 function fetchText(url, timeoutMs = remoteTimeoutMs) {
-  const client = url.startsWith("https:") ? https : http;
+  let targetUrl;
+  try {
+    targetUrl = new URL(url);
+  } catch {
+    return Promise.reject(new Error("Uzak servis adresi geçersiz"));
+  }
+  if (targetUrl.protocol !== "https:") {
+    return Promise.reject(new Error("Uzak servis bağlantıları HTTPS kullanmalıdır"));
+  }
+  if (activeRemoteRequests >= maxConcurrentRemoteRequests) {
+    return Promise.reject(new Error("Uzak servis istek kapasitesine ulaşıldı"));
+  }
+
+  activeRemoteRequests += 1;
   return new Promise((resolve, reject) => {
     let body = "";
     let receivedBytes = 0;
     let settled = false;
 
-    const fail = (error, remoteResponse) => {
-      if (settled) {
-        return;
-      }
+    const settle = (callback, value, remoteResponse) => {
+      if (settled) return false;
       settled = true;
-      if (remoteResponse) {
-        remoteResponse.resume();
-      }
-      reject(error);
+      activeRemoteRequests = Math.max(0, activeRemoteRequests - 1);
+      if (remoteResponse) remoteResponse.resume();
+      callback(value);
+      return true;
     };
 
-    const remoteRequest = client
+    const fail = (error, remoteResponse) => {
+      settle(reject, error, remoteResponse);
+    };
+
+    const remoteRequest = https
       .get(url, {
         headers: {
-          Accept: url.startsWith(ensemblBaseUrl) ? "application/json" : "*/*",
-          "User-Agent": "TrakCut/0.2.4 (myildiz@live.com)",
+          Accept: targetUrl.hostname === new URL(ensemblBaseUrl).hostname ? "application/json" : "*/*",
+          "User-Agent": "TrakCut/0.2.8 (myildiz@live.com)",
         },
       }, (remoteResponse) => {
         if (remoteResponse.statusCode < 200 || remoteResponse.statusCode >= 300) {
@@ -1326,12 +1502,9 @@ function fetchText(url, timeoutMs = remoteTimeoutMs) {
           body += chunk;
         });
         remoteResponse.on("end", () => {
-          if (settled) {
-            return;
-          }
-          settled = true;
-          resolve(body);
+          settle(resolve, body);
         });
+        remoteResponse.on("error", (error) => fail(error, remoteResponse));
       })
       .on("error", (error) => fail(error));
 
@@ -1475,4 +1648,6 @@ module.exports = {
   parseSupplierCodes,
   parseNcbiTopmedGlobalFrequencies,
   parseNcbiGlobalFrequencies,
+  fetchText,
+  isTrustedUpdateUrl,
 };

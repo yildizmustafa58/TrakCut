@@ -26,6 +26,14 @@ function isAllowedExternalUrl(url) {
   }
 }
 
+function isInternalAppUrl(url) {
+  try {
+    return new URL(url).origin === new URL(serverInfo.url).origin;
+  } catch {
+    return false;
+  }
+}
+
 async function createWindow() {
   process.env.TRAKCUT_CACHE_DIR = path.join(app.getPath("userData"), "cache");
   serverInfo = await startServer({ host: "127.0.0.1", port: 0 });
@@ -52,7 +60,7 @@ async function createWindow() {
   });
 
   mainWindow.webContents.on("will-navigate", (event, url) => {
-    if (url.startsWith(serverInfo.url)) {
+    if (isInternalAppUrl(url)) {
       return;
     }
 
