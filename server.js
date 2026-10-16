@@ -253,7 +253,11 @@ const server = http.createServer((request, response) => {
     return;
   }
 
-  if (!requestPath.startsWith("/")) {
+  if (!requestPath.startsWith("/") ||
+      requestPath.includes("\0") ||
+      requestPath.includes("\\") ||
+      path.posix.normalize(requestPath) !== requestPath ||
+      requestPath.split("/").some((segment) => segment === "." || segment === "..")) {
     response.writeHead(400, {
       ...securityHeaders,
       "Content-Type": "text/plain; charset=utf-8",
@@ -273,8 +277,11 @@ const server = http.createServer((request, response) => {
 
   const filePath = path.resolve(root, `.${requestPath}`);
   const relativePath = path.relative(root, filePath);
+  const assetsRelativePath = path.relative(path.join(root, "assets"), filePath);
+  const escapesAssets = requestPath.startsWith("/assets/") &&
+    (assetsRelativePath.startsWith("..") || path.isAbsolute(assetsRelativePath));
 
-  if (relativePath.startsWith("..") || path.isAbsolute(relativePath)) {
+  if (relativePath.startsWith("..") || path.isAbsolute(relativePath) || escapesAssets) {
     response.writeHead(403, {
       ...securityHeaders,
       "Content-Type": "text/plain; charset=utf-8",
@@ -283,7 +290,7 @@ const server = http.createServer((request, response) => {
     return;
   }
 
-  fs.readFile(filePath, (error, data) => {
+  readStaticFile(filePath, (error, data) => {
     if (error) {
       response.writeHead(404, {
         ...securityHeaders,
@@ -301,6 +308,22 @@ const server = http.createServer((request, response) => {
       "Cache-Control": cacheControlForPath(requestPath, contentType),
     }, data);
   });
+});
+
+function readStaticFile(filePath, callback) {
+  try {
+    fs.readFile(filePath, callback);
+  } catch (error) {
+    callback(error);
+  }
+}
+
+server.headersTimeout = 20000;
+server.requestTimeout = 30000;
+server.keepAliveTimeout = 5000;
+server.on("clientError", (_error, socket) => {
+  if (socket.writable) socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
+  else socket.destroy();
 });
 
 function isPublicStaticPath(requestPath) {
