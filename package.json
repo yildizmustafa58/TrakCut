@@ -28,7 +28,7 @@
     "node": ">=24.0.0"
   },
   "devDependencies": {
-    "electron": "^42.11.15",
+    "electron": "^45.1.0",
     "electron-builder": "^26.17.0"
   },
   "overrides": {
