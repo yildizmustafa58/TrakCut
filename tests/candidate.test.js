@@ -32,7 +32,8 @@ function harness() {
     cutCoordinatesForPositions: (_enzyme, positions) => positions.map((index) => index + 1),
   });
   vm.runInContext([
-    "chooseFeaturedDesign", "renderFeaturedCandidate", "enzymeNamesHtml", "escapeHtml", "scoreValue",
+    "chooseFeaturedDesign", "isPrimaryCandidate", "renderFeaturedCandidate", "enzymeNamesHtml", "escapeHtml", "scoreValue",
+    "supplierEntries", "supplierListText",
     "buildGelLanes", "bandsForSelectedDesign", "fragmentsFromCuts", "gelLadderBands",
     "mapDesignChangesToAllele", "mapAllelePosition", "variantRangeForAllele", "applyAbsoluteChanges",
   ].map(appFunction).join("\n"), context);
@@ -83,6 +84,15 @@ test("fewer target-allele background cuts outrank catalog priority", () => {
   ]));
   assert.equal(candidate.enzyme, "CleanerDigest");
   assert.equal(candidate.extraCutCount, 0);
+});
+
+test("a catalog-listed enzyme requiring modified DNA cannot become the featured candidate", () => {
+  const { context } = harness();
+  const candidate = context.chooseFeaturedDesign(analysis([
+    { ...natural("DpnI", [], 999), catalogCaution: "modificationDependent" },
+    natural("DpnII", [1], 1),
+  ]));
+  assert.equal(candidate.enzyme, "DpnII");
 });
 
 test("natural extra-cut ranking considers the worst target allele of the same enzyme and motif", () => {

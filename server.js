@@ -18,6 +18,12 @@ const maxRemoteBytes = 8 * 1024 * 1024;
 const maxRequestUrlLength = 2048;
 const remoteTimeoutMs = 45000;
 const apiCacheTtlMs = 10 * 60 * 1000;
+const variantCacheTtlMs = 24 * 60 * 60 * 1000;
+const remoteRetryHosts = new Set(["api.ncbi.nlm.nih.gov", "www.ncbi.nlm.nih.gov", "eutils.ncbi.nlm.nih.gov", "rest.ensembl.org"]);
+const maxRemoteRetryDelayMs = 1500;
+const ncbiEutilsHost = "eutils.ncbi.nlm.nih.gov";
+const ncbiEutilsSpacingMs = 350;
+let nextNcbiEutilsAt = 0;
 const maxApiCacheEntries = 500;
 const maxApiCacheBytes = 8 * 1024 * 1024;
 const maxNcbiRawCacheEntries = 25;
@@ -31,6 +37,9 @@ const pubmedFetchBaseUrl = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch
 const geneSummaryBaseUrl = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi";
 const trustedUpdateOwner = "yildizmustafa58";
 const trustedUpdateRepository = "TrakCut";
+const productionHost = "trakcut.onrender.com";
+const rebaseRefreshPath = "/api/rebase/refresh";
+const securityTxtPath = "/.well-known/security.txt";
 const bundledEnzymeCachePath = path.join(root, "assets", "rebase-enzymes.json");
 const runtimeCacheDir = process.env.TRAKCUT_CACHE_DIR || path.join(root, ".cache");
 const runtimeEnzymeCachePath = path.join(runtimeCacheDir, "rebase-enzymes.json");
@@ -73,8 +82,12 @@ let enzymeCacheSource = "REBASE bundled snapshot";
 let enzymeCacheSavedAt = null;
 const ncbiCache = new Map();
 const ncbiRawCache = new Map();
+const ncbiPlacementCache = new Map();
+const ncbiSequenceCache = new Map();
 const pubmedCache = new Map();
 const ensemblCache = new Map();
+const ensemblVariantCache = new Map();
+const ensemblSequenceCache = new Map();
 let offlineVariantCache = null;
 const cacheByteCounts = new WeakMap();
 
@@ -95,6 +108,7 @@ const securityHeaders = {
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
   "X-Frame-Options": "DENY",
+  "Cross-Origin-Opener-Policy": "same-origin",
   "Cross-Origin-Resource-Policy": "same-origin",
   "Strict-Transport-Security": "max-age=31536000",
   "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
@@ -179,11 +193,25 @@ function isAllowedHostHeader(hostHeader, localPort) {
     const requestedPort = parsed.port ? Number(parsed.port) : 80;
     return Number.isInteger(localPort) && requestedPort === localPort;
   }
-  return hostname === "trakcut.onrender.com" && !parsed.port;
+  return hostname === productionHost && !parsed.port;
+}
+
+function requestOrigin(request) {
+  // The Host allowlist has already been checked. Never infer the scheme from
+  // a client-supplied forwarding header.
+  const host = new URL(`http://${request.headers.host}`).host;
+  return `${host === productionHost ? "https" : "http"}://${host}`;
+}
+
+function isAllowedRefreshRequest(request) {
+  const { origin, "sec-fetch-site": fetchSite, "x-trakcut-refresh": intent } = request.headers;
+  return intent === "1" &&
+    (origin === undefined || origin === requestOrigin(request)) &&
+    (fetchSite === undefined || fetchSite === "same-origin");
 }
 
 function rateLimitRule(requestPath) {
-  if (requestPath === "/api/rebase/refresh") {
+  if (requestPath === rebaseRefreshPath) {
     return { bucket: "rebase-refresh", windowMs: rebaseRefreshCooldownMs, maxRequests: 2 };
   }
   if (requestPath.startsWith("/api/ensembl/")) {
@@ -264,19 +292,10 @@ function handleRequest(request, response) {
     return;
   }
 
-  if (request.method !== "GET" && request.method !== "HEAD") {
-    response.writeHead(405, {
-      ...securityHeaders,
-      Allow: "GET, HEAD",
-      "Content-Type": "text/plain; charset=utf-8",
-    });
-    response.end("Method not allowed");
-    return;
-  }
-
+  const apiPath = String(request.url || "").split("?", 1)[0];
   let decodedRequestPath;
   try {
-    decodedRequestPath = decodeURIComponent(String(request.url || "").split("?", 1)[0]);
+    decodedRequestPath = decodeURIComponent(apiPath);
   } catch {
     sendTextError(response, 400, "Bad request");
     return;
@@ -289,7 +308,27 @@ function handleRequest(request, response) {
     return;
   }
 
-  const apiPath = String(request.url || "").split("?", 1)[0];
+  const isRebaseRefresh = apiPath === rebaseRefreshPath;
+  if (isRebaseRefresh ? request.method !== "POST" : (request.method !== "GET" && request.method !== "HEAD")) {
+    sendBody(request, response, 405, {
+      ...securityHeaders,
+      Allow: isRebaseRefresh ? "POST" : "GET, HEAD",
+      "Content-Type": "text/plain; charset=utf-8",
+      "Cache-Control": "no-store",
+    }, "Method not allowed");
+    return;
+  }
+  if (isRebaseRefresh) {
+    if (!isAllowedRefreshRequest(request)) {
+      sendJson(request, response, 403, { code: "REFRESH_ORIGIN_DENIED", error: "Refresh request not allowed" });
+      return;
+    }
+    if (request.url !== rebaseRefreshPath || request.headers["transfer-encoding"] ||
+        (request.headers["content-length"] && request.headers["content-length"] !== "0")) {
+      sendJson(request, response, 400, { error: "Refresh does not accept parameters or a body" });
+      return;
+    }
+  }
   if (apiPath.startsWith("/api/") && !applyApiRateLimit(request, response, apiPath)) {
     return;
   }
@@ -299,8 +338,8 @@ function handleRequest(request, response) {
     return;
   }
 
-  if (request.url === "/api/rebase/refresh") {
-    serveRebaseRefresh(response);
+  if (isRebaseRefresh) {
+    void serveRebaseRefresh(request, response);
     return;
   }
 
@@ -311,6 +350,20 @@ function handleRequest(request, response) {
 
   if (request.url === "/api/health") {
     sendJson(request, response, 200, { ok: true, version: readAppVersion() }, "no-store");
+    return;
+  }
+
+  if (request.url === "/api/app/info") {
+    sendJson(request, response, 200, {
+      version: readAppVersion(),
+      publicContact: readContactEmail(process.env.TRAKCUT_PUBLIC_CONTACT),
+      hasSecurityContact: Boolean(readSecurityContact()),
+    });
+    return;
+  }
+
+  if (request.url === securityTxtPath) {
+    serveSecurityTxt(request, response);
     return;
   }
 
@@ -427,13 +480,58 @@ function cacheControlForPath(requestPath, contentType) {
   return "public, max-age=300";
 }
 
-function sendJson(request, response, status, payload, cacheControl = "no-store") {
+function sendJson(request, response, status, payload, cacheControl = "no-store", extraHeaders = {}) {
   const body = Buffer.from(JSON.stringify(payload));
   sendBody(request, response, status, {
     ...securityHeaders,
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": cacheControl,
+    ...extraHeaders,
   }, body);
+}
+
+function readContactEmail(value) {
+  const email = String(value || "").trim();
+  const [local, domain, extra] = email.split("@");
+  if (email.length > 254 || extra !== undefined || !local || local.length > 64 ||
+      !/^[A-Z0-9_+-]+(?:\.[A-Z0-9_+-]+)*$/i.test(local) ||
+      !/^(?:[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?\.)+[A-Z]{2,63}$/i.test(domain || "")) {
+    return "";
+  }
+  return email;
+}
+
+function readSecurityContact() {
+  const email = readContactEmail(process.env.TRAKCUT_PUBLIC_CONTACT);
+  const expires = String(process.env.TRAKCUT_SECURITY_EXPIRES || "");
+  const deadline = Date.parse(expires);
+  const now = Date.now();
+  if (!email || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(expires) ||
+      !Number.isFinite(deadline) || deadline <= now || deadline - now > 365 * 24 * 60 * 60 * 1000 ||
+      new Date(deadline).toISOString().replace(".000Z", "Z") !== expires) {
+    return null;
+  }
+  return { email, expires };
+}
+
+function serveSecurityTxt(request, response) {
+  const contact = readSecurityContact();
+  if (!contact) {
+    sendTextError(response, 404, "Not found");
+    return;
+  }
+  const origin = requestOrigin(request);
+  const lines = [
+    `Contact: mailto:${contact.email}`,
+    `Expires: ${contact.expires}`,
+    "Preferred-Languages: tr, en",
+  ];
+  if (origin === `https://${productionHost}`) lines.push(`Canonical: ${origin}${securityTxtPath}`);
+  sendBody(request, response, 200, {
+    ...securityHeaders,
+    "Content-Type": "text/plain; charset=utf-8",
+    "Cache-Control": "no-store",
+  }, `${lines.join("\r\n")}\r\n`);
 }
 
 function logServerError(operation, error) {
@@ -459,7 +557,7 @@ function createUpstreamError(message, code, details = {}) {
   return Object.assign(new Error(message), details, { code });
 }
 
-function createUpstreamHttpError(targetUrl, status, body = "") {
+function createUpstreamHttpError(targetUrl, status, body = "", retryAfter) {
   const ncbiVariant = targetUrl.hostname === "api.ncbi.nlm.nih.gov" &&
     /^\/variation\/v0\/refsnp\/\d{1,12}$/.test(targetUrl.pathname);
   const ensemblVariant = targetUrl.hostname === "rest.ensembl.org" &&
@@ -482,7 +580,7 @@ function createUpstreamHttpError(targetUrl, status, body = "") {
   return createUpstreamError(
     `Uzak servis yanıtı başarısız: ${targetUrl.hostname} ${status}`,
     variantNotFound ? "VARIANT_NOT_FOUND" : "UPSTREAM_HTTP_ERROR",
-    { upstreamStatus: status },
+    { upstreamStatus: status, retryAfter },
   );
 }
 
@@ -626,20 +724,23 @@ function setCached(cache, key, value, ttlMs = apiCacheTtlMs, maxEntries = maxApi
   trimCache(cache, maxEntries, maxBytes);
 }
 
-async function serveRebaseEnzymes(request, response) {
+function cachedRequest(cache, key, load, ttlMs, maxEntries) {
+  const cached = getCached(cache, key);
+  if (cached) return cached;
+  const pending = Promise.resolve().then(load).catch((error) => {
+    if (cache.get(key)?.value === pending) deleteCached(cache, key);
+    throw error;
+  });
+  setCached(cache, key, pending, ttlMs, maxEntries);
+  return pending;
+}
+
+function serveRebaseEnzymes(request, response) {
   try {
-    if (!enzymeCache) {
-      enzymeCache = loadCachedEnzymes();
-      if (!enzymeCache?.length) {
-        const refresh = await refreshEnzymeCatalog();
-        enzymeCache = refresh.enzymes;
-      } else {
-        refreshEnzymesInBackground();
-      }
-    }
+    // A read (including the first one after startup) never contacts REBASE.
+    if (!enzymeCache) enzymeCache = loadCachedEnzymes();
     if (!enzymeCache?.length) {
-      response.writeHead(503, { ...securityHeaders, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
-      response.end(JSON.stringify({ error: "REBASE kataloğu kullanılamıyor" }));
+      sendJson(request, response, 503, { error: "REBASE kataloğu kullanılamıyor" });
       return;
     }
 
@@ -654,10 +755,6 @@ async function serveRebaseEnzymes(request, response) {
   }
 }
 
-function refreshEnzymesInBackground() {
-  void refreshEnzymeCatalog();
-}
-
 async function refreshEnzymeCatalog() {
   if (enzymeRefreshPromise) return enzymeRefreshPromise;
 
@@ -667,6 +764,7 @@ async function refreshEnzymeCatalog() {
     return {
       updated: false,
       reason: "cooldown",
+      retryAfterSeconds: Math.max(1, Math.ceil((lastEnzymeRefreshAttemptAt + rebaseRefreshCooldownMs - now) / 1000)),
       enzymes: cachedEnzymes || [],
       refreshedAt: lastEnzymeRefreshSuccessAt ? new Date(lastEnzymeRefreshSuccessAt).toISOString() : enzymeCacheSavedAt,
     };
@@ -675,9 +773,6 @@ async function refreshEnzymeCatalog() {
   lastEnzymeRefreshAttemptAt = now;
   enzymeRefreshPromise = fetchAndCacheEnzymes()
     .then((freshEnzymes) => {
-      if (!Array.isArray(freshEnzymes) || !freshEnzymes.length) {
-        throw new Error("REBASE boş bir katalog döndürdü");
-      }
       enzymeCache = freshEnzymes;
       enzymeCacheSource = "REBASE HTTPS cache";
       enzymeCacheSavedAt = new Date().toISOString();
@@ -700,24 +795,29 @@ async function refreshEnzymeCatalog() {
   return enzymeRefreshPromise;
 }
 
-async function serveRebaseRefresh(response) {
+async function serveRebaseRefresh(request, response) {
   const refresh = await refreshEnzymeCatalog();
+  if (refresh.reason === "cooldown") {
+    sendJson(request, response, 429, {
+      updated: false,
+      reason: "cooldown",
+      code: "REBASE_COOLDOWN",
+      retryAfterSeconds: refresh.retryAfterSeconds,
+      refreshedAt: refresh.refreshedAt,
+    }, "no-store", { "Retry-After": String(refresh.retryAfterSeconds) });
+    return;
+  }
   if (!enzymeCache?.length && refresh.enzymes?.length) {
     enzymeCache = refresh.enzymes;
   }
-  response.writeHead(200, {
-    ...securityHeaders,
-    "Content-Type": "application/json; charset=utf-8",
-    "Cache-Control": "no-store",
-  });
-  response.end(JSON.stringify({
+  sendJson(request, response, refresh.updated ? 200 : 503, {
     source: refresh.updated ? "REBASE HTTPS refresh" : enzymeCacheSource,
     updated: refresh.updated,
     reason: refresh.reason,
     refreshedAt: refresh.refreshedAt || enzymeCacheSavedAt,
     count: enzymeCache?.length || refresh.enzymes?.length || 0,
     enzymes: enzymeCache || refresh.enzymes || [],
-  }));
+  });
 }
 
 async function serveAppUpdateCheck(request, response) {
@@ -905,6 +1005,7 @@ async function fetchAndCacheEnzymes() {
   const commercialByName = parseType2CommercialAvailability(type2Text);
   const suppliersByCode = parseSupplierCodes(supplierText);
   const parsed = parseEmbossEnzymes(enzymeText, commercialByName, suppliersByCode);
+  if (!parsed.length) throw new Error("REBASE boş bir katalog döndürdü");
   saveCachedEnzymes(parsed, rebaseUrl);
   return parsed;
 }
@@ -987,41 +1088,27 @@ async function serveNcbiRefsnp(request, response) {
 }
 
 function getLiveNcbiAlleleModel(rsNumber) {
-  let alleleRequest = getCached(ncbiCache, rsNumber);
-  if (!alleleRequest) {
-    alleleRequest = fetchNcbiAlleleModel(rsNumber).catch((error) => {
-      deleteCached(ncbiCache, rsNumber);
-      throw error;
-    });
-    setCached(ncbiCache, rsNumber, alleleRequest);
-  }
-  return alleleRequest;
+  return cachedRequest(ncbiCache, rsNumber, () => fetchNcbiAlleleModel(rsNumber), variantCacheTtlMs);
 }
 
 function getNcbiRefsnpJson(rsNumber) {
-  let request = getCached(ncbiRawCache, rsNumber);
-  if (!request) {
-    request = fetchText(`${ncbiRefsnpBaseUrl}${rsNumber}`)
-      .then((body) => JSON.parse(body))
-      .catch((error) => {
-        deleteCached(ncbiRawCache, rsNumber);
-        throw error;
-      });
-    setCached(ncbiRawCache, rsNumber, request, ncbiRawCacheTtlMs, maxNcbiRawCacheEntries);
-  }
-  return request;
+  return cachedRequest(ncbiRawCache, rsNumber,
+    async () => JSON.parse(await fetchText(`${ncbiRefsnpBaseUrl}${rsNumber}`)),
+    ncbiRawCacheTtlMs, maxNcbiRawCacheEntries);
 }
 
-async function getNcbiPrimaryPlacement(rsNumber) {
-  const ncbi = parseNcbiAlleles(await getNcbiRefsnpJson(rsNumber));
-  if (!/^NC_\d+\.\d+$/.test(String(ncbi.seqId || "")) ||
-      !/^GRCh38(?:\.|$)/i.test(String(ncbi.assembly || "")) ||
-      !ncbi.chromosome ||
-      !Number.isSafeInteger(ncbi.position1) || ncbi.position1 < 1 ||
-      !Number.isSafeInteger(ncbi.referenceSpan) || ncbi.referenceSpan < 0 || ncbi.referenceSpan > 10000) {
-    throw new Error("NCBI GRCh38 chromosome placement is unavailable");
-  }
-  return ncbi;
+function getNcbiPrimaryPlacement(rsNumber) {
+  return cachedRequest(ncbiPlacementCache, rsNumber, async () => {
+    const ncbi = parseNcbiAlleles(await getNcbiRefsnpJson(rsNumber));
+    if (!/^NC_\d+\.\d+$/.test(String(ncbi.seqId || "")) ||
+        !/^GRCh38(?:\.|$)/i.test(String(ncbi.assembly || "")) ||
+        !ncbi.chromosome ||
+        !Number.isSafeInteger(ncbi.position1) || ncbi.position1 < 1 ||
+        !Number.isSafeInteger(ncbi.referenceSpan) || ncbi.referenceSpan < 0 || ncbi.referenceSpan > 10000) {
+      throw new Error("NCBI GRCh38 chromosome placement is unavailable");
+    }
+    return ncbi;
+  }, variantCacheTtlMs);
 }
 
 async function serveNcbiPlacement(request, response) {
@@ -1048,62 +1135,54 @@ async function serveNcbiSequence(request, response) {
       return;
     }
 
-    // The sequence fallback only needs the chromosome placement. Do not wait for
-    // the optional SNP web page or gene-summary requests in the full model.
-    const ncbi = await getNcbiPrimaryPlacement(match[1]);
-    const seqId = String(ncbi.seqId || "");
-    const position1 = Number(ncbi.position1);
-    const referenceSpan = Number(ncbi.referenceSpan);
-    const leftStart = Math.max(1, position1 - flank);
-    const rightEnd = position1 + Math.max(referenceSpan, 1) - 1 + flank;
-    const efetchUrl = new URL(pubmedFetchBaseUrl);
-    efetchUrl.search = new URLSearchParams({
-      db: "nuccore",
-      id: seqId,
-      seq_start: String(leftStart),
-      seq_stop: String(rightEnd),
-      strand: "1",
-      rettype: "fasta",
-      retmode: "text",
-      tool: "TrakCut",
-      email: "myildiz@live.com",
-    }).toString();
-    let fasta;
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      try {
-        fasta = await fetchText(efetchUrl.toString(), 20000);
-        break;
-      } catch (error) {
-        if (attempt === 1) {
-          throw error;
-        }
-        await new Promise((resolve) => setTimeout(resolve, 1000));
-      }
-    }
-    const fastaLines = fasta.trim().split(/\r?\n/);
-    const seq = fastaLines[0]?.startsWith(">") ? fastaLines.slice(1).join("").toUpperCase() : "";
-    const referenceSequence = String(ncbi.referenceSequence || "").toUpperCase();
-    const referenceOffset = position1 - leftStart;
-    if (!/^[ACGTN]+$/.test(seq) || seq.length !== rightEnd - leftStart + 1 ||
-        (referenceSequence && seq.slice(referenceOffset, referenceOffset + referenceSpan) !== referenceSequence)) {
-      throw new Error("NCBI reference sequence did not match the rsID placement");
-    }
-
-    sendJson(request, response, 200, {
-      seq,
-      leftStart,
-      rightEnd,
-      seqId,
-      assembly: ncbi.assembly,
-      chromosome: ncbi.chromosome,
-      position1,
-      referenceSpan,
-      placement: ncbi,
-      source: "NCBI RefSeq",
-    }, "public, max-age=3600");
+    const model = await cachedRequest(ncbiSequenceCache, `${match[1]}:${flank}`,
+      () => fetchNcbiSequence(match[1], flank), variantCacheTtlMs);
+    sendJson(request, response, 200, model, "public, max-age=3600");
   } catch (error) {
     sendUpstreamApiError(request, response, error, "NCBI sequence lookup", "NCBI dizisi şu anda alınamıyor. Lütfen tekrar deneyin.");
   }
+}
+
+async function fetchNcbiSequence(rsNumber, flank) {
+  // Only the primary placement is needed for the sequence fallback.
+  const ncbi = await getNcbiPrimaryPlacement(rsNumber);
+  const seqId = String(ncbi.seqId || "");
+  const position1 = Number(ncbi.position1);
+  const referenceSpan = Number(ncbi.referenceSpan);
+  const leftStart = Math.max(1, position1 - flank);
+  const rightEnd = position1 + Math.max(referenceSpan, 1) - 1 + flank;
+  const efetchUrl = new URL(pubmedFetchBaseUrl);
+  efetchUrl.search = new URLSearchParams({
+    db: "nuccore",
+    id: seqId,
+    seq_start: String(leftStart),
+    seq_stop: String(rightEnd),
+    strand: "1",
+    rettype: "fasta",
+    retmode: "text",
+  }).toString();
+  const fasta = await fetchText(efetchUrl.toString(), 20000);
+  const fastaLines = fasta.trim().split(/\r?\n/);
+  const seq = fastaLines[0]?.startsWith(">") ? fastaLines.slice(1).join("").toUpperCase() : "";
+  const referenceSequence = String(ncbi.referenceSequence || "").toUpperCase();
+  const referenceOffset = position1 - leftStart;
+  if (!/^[ACGTN]+$/.test(seq) || seq.length !== rightEnd - leftStart + 1 ||
+      (referenceSequence && seq.slice(referenceOffset, referenceOffset + referenceSpan) !== referenceSequence)) {
+    throw new Error("NCBI reference sequence did not match the rsID placement");
+  }
+
+  return {
+    seq,
+    leftStart,
+    rightEnd,
+    seqId,
+    assembly: ncbi.assembly,
+    chromosome: ncbi.chromosome,
+    position1,
+    referenceSpan,
+    placement: ncbi,
+    source: "NCBI RefSeq",
+  };
 }
 
 function loadOfflineVariantCatalog() {
@@ -1228,6 +1307,7 @@ function regionPathWithinLimit(remotePath, pattern) {
 }
 
 function isAllowedEnsemblRequest(remotePath, searchParams) {
+  if (remotePath === "/info/data") return searchParams.size === 0;
   if (/^\/variation\/human\/rs\d{1,12}$/i.test(remotePath)) {
     if (searchParams.size === 0) return true;
     return searchParams.size === 1 &&
@@ -1272,19 +1352,30 @@ async function serveEnsemblProxy(request, response) {
       parsed.searchParams.set("content-type", "application/json");
     }
     const remoteUrl = `${ensemblBaseUrl}${remotePath}${parsed.search}`;
-    let ensemblRequest = getCached(ensemblCache, remoteUrl);
-    if (!ensemblRequest) {
-      ensemblRequest = fetchText(remoteUrl)
-        .then((text) => JSON.parse(text))
-        .catch((error) => {
-          deleteCached(ensemblCache, remoteUrl);
-          throw error;
-        });
-      setCached(ensemblCache, remoteUrl, ensemblRequest);
-    }
-
-    const payload = await ensemblRequest;
-    sendJson(request, response, 200, payload, "public, max-age=3600");
+    const cache = remotePath.startsWith("/variation/") ? ensemblVariantCache
+      : remotePath.startsWith("/sequence/") ? ensemblSequenceCache : ensemblCache;
+    const stable = cache !== ensemblCache;
+    const ttlMs = stable ? variantCacheTtlMs : apiCacheTtlMs;
+    const payload = await cachedRequest(cache, remoteUrl, async () => {
+      const data = JSON.parse(await fetchText(remoteUrl, remotePath === "/info/data" ? 5000 : remoteTimeoutMs));
+      if (remotePath.startsWith("/variation/") && !Array.isArray(data?.mappings) && typeof data?.name !== "string") {
+        throw new Error("Ensembl variant response did not contain a variant");
+      }
+      if (remotePath.startsWith("/sequence/")) {
+        const coordinates = /:(\d+)\.\.(\d+):1$/.exec(remotePath);
+        const expectedLength = Number(coordinates[2]) - Number(coordinates[1]) + 1;
+        if (typeof data?.seq !== "string" || data.seq.length !== expectedLength || !/^[ACGTRYSWKMBDHVN]+$/i.test(data.seq)) {
+          throw new Error("Ensembl sequence did not match the requested region");
+        }
+      }
+      if (remotePath !== "/info/data") return data;
+      const releases = Array.isArray(data?.releases)
+        ? [...new Set(data.releases.filter((version) => Number.isInteger(version) && version > 0 && version < 10000))]
+        : [];
+      if (!releases.length) throw new Error("Ensembl data release is unavailable");
+      return { releases: releases.sort((a, b) => b - a) };
+    }, ttlMs);
+    sendJson(request, response, 200, payload, stable ? "public, max-age=3600" : "public, max-age=300");
   } catch (error) {
     sendUpstreamApiError(request, response, error, "Ensembl proxy", "Ensembl verisi şu anda alınamıyor. Lütfen tekrar deneyin.");
   }
@@ -1825,16 +1916,43 @@ function releaseRemoteRequest(clientKey) {
   }
 }
 
-function fetchText(url, timeoutMs = remoteTimeoutMs) {
+async function fetchText(url, timeoutMs = remoteTimeoutMs) {
   let targetUrl;
   try {
     targetUrl = new URL(url);
   } catch {
-    return Promise.reject(new Error("Uzak servis adresi geçersiz"));
+    throw new Error("Uzak servis adresi geçersiz");
   }
   if (targetUrl.protocol !== "https:") {
-    return Promise.reject(new Error("Uzak servis bağlantıları HTTPS kullanmalıdır"));
+    throw new Error("Uzak servis bağlantıları HTTPS kullanmalıdır");
   }
+  if (targetUrl.hostname === ncbiEutilsHost) {
+    targetUrl.searchParams.set("tool", "TrakCut");
+    const ncbiEmail = readContactEmail(process.env.TRAKCUT_NCBI_EMAIL);
+    if (ncbiEmail) targetUrl.searchParams.set("email", ncbiEmail);
+  }
+
+  const deadline = Date.now() + timeoutMs;
+  try {
+    return await fetchTextAttempt(targetUrl, timeoutMs);
+  } catch (error) {
+    if (!remoteRetryHosts.has(targetUrl.hostname) || ![502, 503].includes(error?.upstreamStatus)) throw error;
+    const retryAfter = String(error.retryAfter ?? "").trim();
+    const requestedDelay = /^\d+$/.test(retryAfter)
+      ? Number(retryAfter) * 1000
+      : Math.max(0, Date.parse(retryAfter) - Date.now()) || 0;
+    const delay = Math.max(250, requestedDelay);
+    if (delay > maxRemoteRetryDelayMs || Date.now() + delay >= deadline) throw error;
+    // Release the first request's slots before waiting. The second attempt
+    // is subject to the same per-client/global limits and original deadline.
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) throw error;
+    return fetchTextAttempt(targetUrl, remaining);
+  }
+}
+
+function fetchTextAttempt(targetUrl, timeoutMs) {
   const clientKey = requestContext.getStore()?.rateLimitAddress || "";
   if (!tryAcquireRemoteRequest(clientKey)) {
     return Promise.reject(createUpstreamError("Uzak servis istek kapasitesine ulaşıldı", "UPSTREAM_CAPACITY"));
@@ -1844,24 +1962,27 @@ function fetchText(url, timeoutMs = remoteTimeoutMs) {
     let body = "";
     let receivedBytes = 0;
     let settled = false;
+    let deadlineTimer;
+    let launchTimer;
 
-    const settle = (callback, value, remoteResponse) => {
+    const settle = (callback, value) => {
       if (settled) return false;
       settled = true;
+      clearTimeout(deadlineTimer);
+      clearTimeout(launchTimer);
       releaseRemoteRequest(clientKey);
-      if (remoteResponse) remoteResponse.resume();
       callback(value);
       return true;
     };
 
     const fail = (error, remoteResponse) => {
-      settle(reject, error, remoteResponse);
+      if (settle(reject, error)) remoteResponse?.destroy();
     };
 
     const requestOptions = {
       headers: {
         Accept: targetUrl.hostname === new URL(ensemblBaseUrl).hostname ? "application/json" : "*/*",
-        "User-Agent": `TrakCut/${readAppVersion()} (myildiz@live.com)`,
+        "User-Agent": `TrakCut/${readAppVersion()}`,
       },
     };
     if (targetUrl.hostname === "rebase.neb.com" && (!targetUrl.port || targetUrl.port === "443")) {
@@ -1871,57 +1992,70 @@ function fetchText(url, timeoutMs = remoteTimeoutMs) {
     }
 
     let remoteRequest;
-    try {
-      remoteRequest = https
-        .get(url, requestOptions, (remoteResponse) => {
-          if (remoteResponse.statusCode < 200 || remoteResponse.statusCode >= 300) {
-            const status = remoteResponse.statusCode;
-            const needsErrorBody = status === 400 && targetUrl.hostname === "rest.ensembl.org" &&
-              /^\/variation\/human\/rs\d{1,12}$/i.test(targetUrl.pathname);
-            if (!needsErrorBody) {
-              fail(createUpstreamHttpError(targetUrl, status), remoteResponse);
-              return;
-            }
-            let errorBody = "";
-            let errorBytes = 0;
-            remoteResponse.setEncoding("utf8");
-            remoteResponse.on("data", (chunk) => {
-              errorBytes += Buffer.byteLength(chunk, "utf8");
-              if (errorBytes <= 8192) errorBody += chunk;
-              else {
-                // Error bodies are only needed to identify Ensembl's exact
-                // not-found response. Stop reading oversized gateway pages.
-                fail(createUpstreamHttpError(targetUrl, status));
-                remoteRequest.destroy();
-              }
-            });
-            remoteResponse.on("end", () => fail(createUpstreamHttpError(targetUrl, status, errorBody)));
-            remoteResponse.on("error", (error) => fail(error));
-            return;
+    const timeOut = () => {
+      if (settle(reject, createUpstreamError("Uzak servis zaman aşımına uğradı", "UPSTREAM_TIMEOUT"))) {
+        remoteRequest?.destroy();
+      }
+    };
+    const readResponse = (remoteResponse) => {
+      remoteResponse.on("error", (error) => fail(error, remoteResponse));
+      const status = remoteResponse.statusCode;
+      if (status < 200 || status >= 300) {
+        const needsErrorBody = status === 400 && targetUrl.hostname === "rest.ensembl.org" &&
+          /^\/variation\/human\/rs\d{1,12}$/i.test(targetUrl.pathname);
+        if (!needsErrorBody) {
+          fail(createUpstreamHttpError(targetUrl, status, "", remoteResponse.headers?.["retry-after"]), remoteResponse);
+          return;
+        }
+        let errorBody = "";
+        let errorBytes = 0;
+        remoteResponse.setEncoding("utf8");
+        remoteResponse.on("data", (chunk) => {
+          errorBytes += Buffer.byteLength(chunk, "utf8");
+          if (errorBytes <= 8192) errorBody += chunk;
+          else {
+            // Only the exact, bounded Ensembl 400 body can prove absence.
+            fail(createUpstreamHttpError(targetUrl, status), remoteResponse);
           }
-
-          remoteResponse.setEncoding("utf8");
-          remoteResponse.on("data", (chunk) => {
-            receivedBytes += Buffer.byteLength(chunk, "utf8");
-            if (receivedBytes > maxRemoteBytes) {
-              remoteRequest.destroy(new Error("Uzak servis yanıtı çok büyük"));
-              return;
-            }
-            body += chunk;
-          });
-          remoteResponse.on("end", () => {
-            settle(resolve, body);
-          });
-          remoteResponse.on("error", (error) => fail(error, remoteResponse));
-        })
-        .on("error", (error) => fail(error));
-
-      remoteRequest.setTimeout(timeoutMs, () => {
-        remoteRequest.destroy(createUpstreamError("Uzak servis zaman aşımına uğradı", "UPSTREAM_TIMEOUT"));
+        });
+        remoteResponse.on("end", () => fail(createUpstreamHttpError(targetUrl, status, errorBody)));
+        return;
+      }
+      remoteResponse.setEncoding("utf8");
+      remoteResponse.on("data", (chunk) => {
+        receivedBytes += Buffer.byteLength(chunk, "utf8");
+        if (receivedBytes > maxRemoteBytes) {
+          fail(new Error("Uzak servis yanıtı çok büyük"), remoteResponse);
+          return;
+        }
+        body += chunk;
       });
-    } catch (error) {
-      fail(error);
-    }
+      remoteResponse.on("end", () => settle(resolve, body));
+    };
+    const launch = () => {
+      if (settled) return;
+      if (targetUrl.hostname === ncbiEutilsHost) {
+        const now = performance.now();
+        const wait = Math.ceil(nextNcbiEutilsAt - now);
+        if (wait > 0) {
+          // Queue only while holding a bounded upstream slot. Recheck on
+          // wake to avoid a burst if timers fire late together.
+          launchTimer = setTimeout(launch, wait);
+          return;
+        }
+        nextNcbiEutilsAt = now + ncbiEutilsSpacingMs;
+      }
+      try {
+        remoteRequest = https.get(targetUrl.href, requestOptions, readResponse)
+          .on("error", (error) => fail(error));
+        remoteRequest.setTimeout(timeoutMs, timeOut);
+      } catch (error) {
+        fail(error);
+      }
+    };
+    deadlineTimer = setTimeout(timeOut, timeoutMs);
+    deadlineTimer.unref?.();
+    launch();
   });
 }
 

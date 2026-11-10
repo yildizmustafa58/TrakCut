@@ -68,15 +68,17 @@ test("self-hosted presentation assets are served correctly without weakening sou
     const response = await requestBytes(service, "/index.html");
     assert.equal(response.status, 200);
     assert.equal(response.headers["x-content-type-options"], "nosniff");
+    assert.equal(response.headers["cross-origin-opener-policy"], "same-origin");
     assert.equal(response.headers["cache-control"], "no-store");
     assert.match(response.headers["content-security-policy"], /(?:^|;\s*)font-src 'self'(?:;|$)/);
     assert(response.body.length < 25000, `HTML is ${response.body.length} bytes`);
     const html = response.body.toString("utf8");
     assert.doesNotMatch(html, /data:image\/[^;]+;base64,/i);
     assert.doesNotMatch(html, /fonts\.(?:googleapis|gstatic)\.com/i);
-    assert.match(html, /src="assets\/trakcut-logo\.webp"/);
+    assert.match(html, /class="brand-logo" src="assets\/favicon\.svg"/);
     assert.match(html, /href="assets\/favicon\.svg"/);
-    assert.match(html, /property="og:image"\s+content="https:\/\/trakcut\.onrender\.com\/assets\/trakcut-social\.png"/);
+    assert.match(html, /property="og:image"\s+content="https:\/\/trakcut\.onrender\.com\/assets\/trakcut-social\.png\?v=\d+"/);
+    assert.doesNotMatch(html, /silent mutation scanning|mismatch primer design|primer score|myildiz@live\.com/i);
   });
 
   await t.test("server, Electron, package, and Git source routes remain private", async () => {

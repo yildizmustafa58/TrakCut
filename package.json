@@ -5,13 +5,11 @@
   "private": true,
   "license": "UNLICENSED",
   "author": {
-    "name": "YıldızLab",
-    "email": "myildiz@live.com"
+    "name": "YıldızLab"
   },
   "maintainers": [
     {
-      "name": "Mustafa Yildiz",
-      "email": "myildiz@live.com"
+      "name": "Mustafa Yildiz"
     }
   ],
   "copyright": "Copyright © 2026 Mustafa Yildiz. All rights reserved.",
@@ -28,7 +26,7 @@
     "node": ">=24.0.0"
   },
   "devDependencies": {
-    "electron": "^42.11.15",
+    "electron": "42.11.16",
     "electron-builder": "^26.17.0"
   },
   "overrides": {
@@ -73,14 +71,12 @@
     },
     "extraMetadata": {
       "author": {
-        "name": "YıldızLab",
-        "email": "myildiz@live.com"
+        "name": "YıldızLab"
       },
       "maintainer": "Mustafa Yildiz",
       "trakcut": {
         "owner": "Mustafa Yildiz",
         "publisher": "YıldızLab",
-        "contact": "myildiz@live.com",
         "updateManifestUrl": ""
       }
     }

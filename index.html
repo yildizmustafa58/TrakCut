@@ -3,12 +3,12 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="TrakCut: rsID and custom variant analysis, restriction enzyme selection, mismatch design and in silico PCR-RFLP gel simulation." />
+    <meta name="description" content="TrakCut: SNP and indel restriction-site screening, simulated base mismatches, and in silico PCR-RFLP fragment profiles." />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="TrakCut | SNP-RFLP Design Platform" />
     <meta property="og:description" content="Explore natural and mismatch-based restriction designs for SNPs and indels with TrakCut." />
     <meta property="og:url" content="https://trakcut.onrender.com/" />
-    <meta property="og:image" content="https://trakcut.onrender.com/assets/trakcut-social.png" />
+    <meta property="og:image" content="https://trakcut.onrender.com/assets/trakcut-social.png?v=20261110" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="TrakCut — SNP and indel PCR-RFLP design" />
@@ -19,7 +19,7 @@
     <meta name="copyright" content="Copyright © 2026 Mustafa Yildiz. All rights reserved." />
     <meta name="application-owner" content="TrakCut is developed and maintained by Mustafa Yildiz, YıldızLab." />
     <title>TrakCut | SNP-RFLP Design Platform</title>
-    <link rel="stylesheet" href="styles.css?v=0.2.13-20261016-design-r2" />
+    <link rel="stylesheet" href="styles.css?v=0.2.13-20261110-review" />
   </head>
   <body>
     <main class="app-shell">
@@ -30,18 +30,19 @@
             <button type="button" class="active" data-language="en" lang="en" aria-pressed="true">EN</button>
           </div>
           <a class="brand-logo-link" href="index.html" aria-label="TrakCut home">
-            <img class="brand-logo" src="assets/trakcut-logo.webp" width="1004" height="704" fetchpriority="high" decoding="async" alt="TrakCut - Silent Mutation Scanning &amp; SNP-RFLP" />
+            <img class="brand-logo" src="assets/favicon.svg" width="64" height="64" alt="" />
+            <span class="brand-wordmark" aria-hidden="true">TrakCut</span>
           </a>
           <h1 class="sr-only">TrakCut</h1>
-          <p class="hero-subtitle">SNP Analysis, Restriction Enzyme Selection and Mismatch Primer Design for PCR-RFLP</p>
+          <p class="hero-subtitle">Restriction-site screening for SNP and indel PCR-RFLP</p>
           <p class="hero-description">
-            The platform identifies natural restriction sites from an rsID or SNP sequence, designs mismatch-based artificial cut sites when needed, and simulates the expected in silico fragment profiles.
+            Find natural restriction sites or simulate base changes and fragment profiles from an rsID or a variant sequence. TrakCut does not generate PCR primers.
           </p>
         </div>
         <form class="query-panel" id="analysisForm">
           <div class="input-label-row">
             <label for="snpInput">rsID, number or SNP sequence</label>
-            <button class="input-help-toggle" id="inputHelpToggle" type="button" aria-label="Input example and IUPAC codes">?</button>
+            <button class="input-help-toggle" id="inputHelpToggle" type="button" aria-label="Input example and IUPAC codes" aria-controls="inputHelpDetail" aria-expanded="false">?</button>
           </div>
           <div class="query-row">
             <textarea
@@ -54,51 +55,7 @@
               aria-describedby="statusLine"
               aria-invalid="false"
             ></textarea>
-            <button class="analyze-button" type="submit">
-              <span class="button-fill"></span>
-              <svg class="dna-button-strand" aria-hidden="true" viewBox="0 0 220 48" preserveAspectRatio="none">
-                <defs>
-                  <linearGradient id="dnaButtonIdle" x1="0%" y1="0%" x2="100%" y2="0%">
-                    <stop offset="0%" stop-color="#237a2e" />
-                    <stop offset="52%" stop-color="#76bd43" />
-                    <stop offset="100%" stop-color="#f08a00" />
-                  </linearGradient>
-                  <linearGradient id="dnaButtonFlow" x1="0%" y1="0%" x2="100%" y2="0%">
-                    <stop offset="0%" stop-color="#f08a00" />
-                    <stop offset="52%" stop-color="#a9c439" />
-                    <stop offset="100%" stop-color="#237a2e" />
-                  </linearGradient>
-                </defs>
-                <path class="dna-rail dna-rail-a" d="M4 24 C 22 6, 42 6, 60 24 S 98 42, 116 24 S 154 6, 172 24 S 204 42, 216 24" />
-                <path class="dna-rail dna-rail-b" d="M4 24 C 22 42, 42 42, 60 24 S 98 6, 116 24 S 154 42, 172 24 S 204 6, 216 24" />
-                <line class="dna-button-rung dna-button-rung-1" x1="15" y1="15" x2="15" y2="33" />
-                <line class="dna-button-rung dna-button-rung-2" x1="36" y1="8" x2="36" y2="40" />
-                <line class="dna-button-rung dna-button-rung-3" x1="60" y1="24" x2="60" y2="24" />
-                <line class="dna-button-rung dna-button-rung-4" x1="84" y1="40" x2="84" y2="8" />
-                <line class="dna-button-rung dna-button-rung-5" x1="116" y1="24" x2="116" y2="24" />
-                <line class="dna-button-rung dna-button-rung-6" x1="148" y1="8" x2="148" y2="40" />
-                <line class="dna-button-rung dna-button-rung-7" x1="172" y1="24" x2="172" y2="24" />
-                <line class="dna-button-rung dna-button-rung-8" x1="196" y1="40" x2="196" y2="8" />
-                <line class="dna-button-rung dna-button-rung-9" x1="211" y1="31" x2="211" y2="17" />
-                <g class="dna-fragments">
-                  <line class="dna-fragment dna-fragment-1" x1="12" y1="18" x2="48" y2="18" />
-                  <line class="dna-fragment dna-fragment-2" x1="56" y1="30" x2="88" y2="30" />
-                  <line class="dna-fragment dna-fragment-3" x1="98" y1="18" x2="132" y2="18" />
-                  <line class="dna-fragment dna-fragment-4" x1="142" y1="30" x2="174" y2="30" />
-                  <line class="dna-fragment dna-fragment-5" x1="184" y1="18" x2="210" y2="18" />
-                </g>
-              </svg>
-              <span class="button-content">
-                <span class="button-icon dna-icon" aria-hidden="true">
-                  <span class="dna-rung dna-rung-1"></span>
-                  <span class="dna-rung dna-rung-2"></span>
-                  <span class="dna-rung dna-rung-3"></span>
-                  <span class="dna-rung dna-rung-4"></span>
-                  <span class="dna-rung dna-rung-5"></span>
-                </span>
-                <span class="button-label">Analyze</span>
-              </span>
-            </button>
+            <button class="analyze-button" type="submit"><span class="button-label">Analyze</span></button>
           </div>
           <p class="status-line" id="statusLine" role="status" aria-live="polite" aria-atomic="true">Ready</p>
           <progress id="analysisProgress" max="4" value="0" aria-label="Analysis stage" hidden></progress>
@@ -107,20 +64,20 @@
             <label>
               Scan depth
               <select id="scanDepth">
-                <option value="1" selected>0-1 bases</option>
-                <option value="2">2 bases</option>
+                <option value="1" selected>Up to 1 base</option>
+                <option value="2">Up to 2 bases</option>
               </select>
             </label>
-            <label class="range-setting">
-              <span>Sequence window <strong id="flankSizeValue">±30 bp</strong></span>
+            <div class="range-setting">
+              <label for="flankSize"><span>Sequence window <strong id="flankSizeValue">±30 bp</strong></span></label>
               <div class="flank-control-row">
                 <input id="flankSize" type="range" min="18" max="40" value="30" step="1" />
-                <input id="flankSizeCustom" class="flank-custom-input" type="number" min="41" max="500" step="1" placeholder="41-500" />
+                <input id="flankSizeCustom" class="flank-custom-input" type="number" min="41" max="500" step="1" placeholder="41-500" aria-label="Custom flank length (bp)" />
               </div>
-            </label>
-            <label class="enzyme-setting">
-              <span class="setting-label-row">
-                <span id="enzymeSetLabelText">Enzyme set</span>
+            </div>
+            <div class="enzyme-setting">
+              <div class="setting-label-row">
+                <label for="enzymeSet" id="enzymeSetLabelText">Enzyme set</label>
                 <button class="icon-action refresh-icon" id="refreshEnzymesButton" type="button" title="Update enzyme data" aria-label="Update enzyme data">
                   <svg aria-hidden="true" viewBox="0 0 24 24">
                     <path d="M20 6v5h-5" />
@@ -129,12 +86,12 @@
                     <path d="M5.4 15A7 7 0 0 0 17.9 17.6L20 15.5" />
                   </svg>
                 </button>
-              </span>
+              </div>
               <select id="enzymeSet">
-                <option value="all" selected>All REBASE/EMBOSS</option>
+                <option value="all" selected>REBASE (all)</option>
                 <option value="common">Fast panel</option>
               </select>
-            </label>
+            </div>
           </div>
           <p class="iupac-note" id="inputHelpDetail" hidden>
             Example: rs1801133 or ACCCCGGGGTCCCTTCGAGCCCAGC[C/G]TCGGGGCGAGCCAAGGGGTGTCCTT<br />
@@ -143,6 +100,33 @@
           </p>
         </form>
       </section>
+
+      <details class="batch-panel">
+        <summary data-i18n="batchTitle">Batch rsID analysis</summary>
+        <form id="batchForm">
+          <p id="batchHint" data-i18n="batchHint">Enter up to 10 rsIDs separated by spaces, commas or newlines. The current scan settings apply; variants are processed one at a time.</p>
+          <label for="batchInput" data-i18n="batchInput">rsID list</label>
+          <textarea id="batchInput" rows="3" maxlength="512" aria-describedby="batchHint" placeholder="rs1801133, rs243865"></textarea>
+          <div class="action-row">
+            <button class="secondary-action" id="runBatch" type="submit" data-i18n="batchRun">Run batch</button>
+            <button class="secondary-action ghost" id="stopBatch" type="button" data-i18n="batchStop" hidden>Stop after current variant</button>
+            <button class="secondary-action ghost" id="downloadBatch" type="button" data-i18n="downloadCsv" hidden>Download CSV</button>
+          </div>
+        </form>
+        <p id="batchStatus" class="action-status" role="status" aria-live="polite"></p>
+        <div class="batch-table-wrap" id="batchTableWrap" hidden>
+          <table class="batch-table" aria-label="Batch results">
+            <thead><tr>
+              <th scope="col">rsID</th>
+              <th scope="col" data-i18n="batchResult">Result / source</th>
+              <th scope="col" data-i18n="batchNatural">Natural groups</th>
+              <th scope="col" data-i18n="batchMismatch">Mismatch groups</th>
+              <th scope="col" data-i18n="batchTopCandidate">Top candidate</th>
+            </tr></thead>
+            <tbody id="batchResults"></tbody>
+          </table>
+        </div>
+      </details>
 
       <section class="workspace" id="analysisWorkspace" aria-busy="false">
         <aside class="snp-card">
@@ -178,7 +162,7 @@
             <div>
               <dt>Source</dt>
               <dd>
-                <button class="meta-detail-toggle" id="sourceToggle" type="button">Details</button>
+                <button class="meta-detail-toggle" id="sourceToggle" type="button" aria-controls="sourceDetail" aria-expanded="false">Details</button>
               </dd>
             </div>
           </dl>
@@ -188,20 +172,34 @@
           <div class="sequence-box" id="sequenceBox"></div>
         </aside>
 
-        <section class="results">
+        <section class="results" id="analysisResults" tabindex="-1" aria-label="Analysis results">
+          <div class="results-actions" id="resultsActions" hidden>
+            <div class="action-row">
+              <button id="downloadResults" class="secondary-action" type="button" data-i18n="downloadCsv">Download CSV</button>
+              <button id="copyResultLink" class="secondary-action ghost" type="button" data-i18n="copyLink">Copy rsID link</button>
+            </div>
+            <p id="exportStatus" class="action-status" role="status" aria-live="polite"></p>
+            <input id="shareLinkField" type="url" aria-label="Shareable rsID link" readonly hidden />
+          </div>
           <section id="featuredCandidate" class="featured-candidate" aria-label="Featured computational candidate" hidden></section>
           <div class="tabs" role="tablist" aria-label="Analysis views">
-            <button class="tab active" data-tab="natural" type="button">Natural RFLP</button>
-            <button class="tab" data-tab="oneBase" type="button">1 Base</button>
-            <button class="tab" data-tab="twoBase" type="button">2 Bases</button>
-            <button class="tab" data-tab="gel" type="button">Virtual Gel</button>
+            <button class="tab active" id="naturalTab" data-tab="natural" type="button" role="tab" aria-controls="naturalPanel" aria-selected="true">Natural RFLP</button>
+            <button class="tab" id="oneBaseTab" data-tab="oneBase" type="button" role="tab" aria-controls="oneBasePanel" aria-selected="false" tabindex="-1">1 Base</button>
+            <button class="tab" id="twoBaseTab" data-tab="twoBase" type="button" role="tab" aria-controls="twoBasePanel" aria-selected="false" tabindex="-1">2 Bases</button>
+            <button class="tab" id="gelTab" data-tab="gel" type="button" role="tab" aria-controls="gelPanel" aria-selected="false" tabindex="-1">Virtual Gel</button>
           </div>
 
-          <div class="tab-panel active" id="naturalPanel">
+          <div class="tab-panel active" id="naturalPanel" role="tabpanel" aria-labelledby="naturalTab">
             <div class="section-head">
               <p class="eyebrow">Natural Digest</p>
               <h2 id="naturalResultsTitle">Allele-specific restriction enzymes</h2>
             </div>
+            <div class="action-row natural-filters" id="naturalFilters" hidden>
+              <button id="showAllNatural" class="secondary-action ghost" type="button" aria-pressed="false">Show all catalog matches</button>
+              <span id="naturalCount"></span>
+            </div>
+            <p class="result-legend" id="naturalCutLegend" hidden><span class="warning-chip" data-i18n="extraCut">Extra cut</span> <span data-i18n="naturalCutLegend">Highlighted rows also cut outside the variant site.</span></p>
+            <p class="result-legend" id="naturalScopeNote" data-i18n="naturalScopeNote" hidden>Exploratory rows can include short motifs, modification-dependent enzymes or enzymes without a catalog supplier. Motif matching alone does not establish cleavage.</p>
             <div class="table-wrap">
               <table class="result-table" role="table" aria-labelledby="naturalResultsTitle">
                 <thead>
@@ -220,11 +218,12 @@
             </div>
           </div>
 
-          <div class="tab-panel" id="oneBasePanel">
+          <div class="tab-panel" id="oneBasePanel" role="tabpanel" aria-labelledby="oneBaseTab">
             <div class="section-head">
-              <p class="eyebrow">Mismatch Primer Design</p>
+              <p class="eyebrow">Simulated mismatch</p>
               <h2 id="oneBaseResultsTitle">Commercial 1-base mismatch candidates</h2>
             </div>
+            <p class="result-legend" data-i18n="mismatchScope">The heuristic score ranks simulated cut-site changes, not primer quality or experimental performance.</p>
             <div class="table-wrap">
               <table class="result-table" role="table" aria-labelledby="oneBaseResultsTitle">
                 <thead>
@@ -234,8 +233,8 @@
                     <th scope="col">Target allele</th>
                     <th scope="col">Base change</th>
                     <th scope="col">Change</th>
-                    <th scope="col">Locus</th>
-                    <th scope="col">Primer score</th>
+                    <th scope="col">Motif start</th>
+                    <th scope="col">Heuristic score</th>
                     <th scope="col">Supply</th>
                     <th scope="col">Engineered motif</th>
                     <th scope="col">Details</th>
@@ -246,11 +245,12 @@
             </div>
           </div>
 
-          <div class="tab-panel" id="twoBasePanel">
+          <div class="tab-panel" id="twoBasePanel" role="tabpanel" aria-labelledby="twoBaseTab">
             <div class="section-head">
-              <p class="eyebrow">Mismatch Primer Design</p>
+              <p class="eyebrow">Simulated mismatch</p>
               <h2 id="twoBaseResultsTitle">Commercial 2-base mismatch candidates</h2>
             </div>
+            <p class="result-legend" data-i18n="mismatchScope">The heuristic score ranks simulated cut-site changes, not primer quality or experimental performance.</p>
             <div class="table-wrap">
               <table class="result-table" role="table" aria-labelledby="twoBaseResultsTitle">
                 <thead>
@@ -260,8 +260,8 @@
                     <th scope="col">Target allele</th>
                     <th scope="col">Base change</th>
                     <th scope="col">Change</th>
-                    <th scope="col">Locus</th>
-                    <th scope="col">Primer score</th>
+                    <th scope="col">Motif start</th>
+                    <th scope="col">Heuristic score</th>
                     <th scope="col">Supply</th>
                     <th scope="col">Engineered motif</th>
                     <th scope="col">Details</th>
@@ -272,7 +272,7 @@
             </div>
           </div>
 
-          <div class="tab-panel" id="gelPanel">
+          <div class="tab-panel" id="gelPanel" role="tabpanel" aria-labelledby="gelTab">
             <div class="section-head">
               <p class="eyebrow">Electrophoresis</p>
               <h2>Expected PCR-RFLP gel pattern</h2>
@@ -297,9 +297,18 @@
           <span id="contactPublisher">YıldızLab</span>
           <span id="contactAffiliation">Trakya University Faculty of Medicine, Department of Biophysics</span>
           <span id="contactAddress">22030 AD Merkez/Edirne, Turkey</span>
-          <a id="contactEmail" href="mailto:myildiz@live.com?subject=TrakCut%20feedback">myildiz@live.com</a>
+          <a id="contactEmail" hidden></a>
+          <a id="securityContact" href="/.well-known/security.txt" data-i18n="securityContact" hidden>Report a security issue</a>
         </address>
       </section>
+      <footer class="data-footer">
+        <dl>
+          <div><dt data-i18n="footerVersion">TrakCut version</dt><dd id="footerVersion">—</dd></div>
+          <div><dt data-i18n="footerRebase">REBASE catalog date (UTC)</dt><dd id="footerRebase">—</dd></div>
+          <div><dt data-i18n="footerEnsembl">Ensembl reported data release</dt><dd id="footerEnsembl">—</dd></div>
+        </dl>
+        <p data-i18n="footerReleaseNote">The Ensembl release is reported by the service and may differ from cached records.</p>
+      </footer>
     </main>
 
     <div class="modal-backdrop" id="aboutDialog" hidden>
@@ -341,7 +350,7 @@
       </section>
     </div>
 
-    <script src="app.js?v=0.2.13-20261016-design-r2"></script>
+    <script src="app.js?v=0.2.13-20261110-review"></script>
   </body>
 </html>
 

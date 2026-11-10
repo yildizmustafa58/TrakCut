@@ -44,10 +44,7 @@ async function main() {
   // Preserve every visible pixel, the alpha channel, and the source dimensions.
   await sharp(path.join(assets, "trackcut.png")).webp({ lossless: true, effort: 6 }).toFile(path.join(assets, "trakcut-logo.webp"));
 
-  const logo = await sharp(path.join(assets, "trackcut.png")).resize(660, 460, { fit: "inside" }).toBuffer();
-  const description = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630"><rect width="1200" height="8" fill="#2e9d3a"/><text x="600" y="559" text-anchor="middle" fill="#173d25" font-family="Arial, Helvetica, sans-serif" font-size="27">SNP-RFLP design and silent mutation scanning</text><text x="600" y="603" text-anchor="middle" fill="#435653" font-family="Arial, Helvetica, sans-serif" font-size="19">TrakCut · Research use only</text></svg>`);
-  await sharp({ create: { width: 1200, height: 630, channels: 4, background: "#f6f9f8" } })
-    .composite([{ input: logo, gravity: "north", top: 38, left: Math.round((1200 - (await sharp(logo).metadata()).width) / 2) }, { input: description }])
+  await sharp(path.join(assets, "trakcut-social.svg"))
     .png({ compressionLevel: 9, palette: false }).toFile(path.join(assets, "trakcut-social.png"));
   console.log("Prepared four self-hosted variable WOFF2 fonts, font licenses, lossless logo, and 1200 x 630 social preview.");
 }

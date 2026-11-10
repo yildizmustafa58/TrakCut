@@ -118,7 +118,13 @@ const starterEnzymes = [
   { name: "DdeI", motif: "CTNAG", cut: 1, set: "all" },
   { name: "MboI", motif: "GATC", cut: 0, set: "all" },
   { name: "RsaI", motif: "GTAC", cut: 2, set: "all" },
-];
+].map((enzyme) => ({
+  ...enzyme,
+  // All fast-panel enzymes have supplier N in the bundled REBASE snapshot.
+  commercial: true,
+  supplierCodes: ["N"],
+  suppliers: ["New England Biolabs"],
+}));
 
 const iupac = {
   A: ["A"],
@@ -157,6 +163,13 @@ const complement = {
 };
 
 const ENSEMBL_BASE_URL = "/api/ensembl";
+const PUBLIC_TRAKCUT_URL = "https://trakcut.onrender.com/";
+const MAX_BATCH_VARIANTS = 10;
+// Known requirements for modified substrates (NEB, Thermo Fisher and
+// published GlaI/PvuRts1I studies). This is not a complete methylation database.
+const MODIFICATION_DEPENDENT_ENZYMES = new Set([
+  "abasi", "dpni", "fspei", "glai", "lpnpi", "mcrbc", "mspji", "pvurts1i", "sgei",
+]);
 const DEFAULT_FLANK_SIZE = 30;
 const MIN_FLANK_SIZE = 18;
 const MAX_FLANK_SIZE = 40;
@@ -177,7 +190,6 @@ const SUPPORTED_LANGUAGES = ["tr", "en"];
 const TRAKCUT_OWNER = Object.freeze({
   owner: "Mustafa Yildiz",
   publisher: "YıldızLab",
-  contact: "myildiz@live.com",
   copyright: "Copyright © 2026 Mustafa Yildiz. All rights reserved.",
 });
 Object.defineProperty(window, "TrakCutAttribution", {
@@ -205,9 +217,18 @@ let analysisStatus = { key: "ready", params: {}, tone: "" };
 let enzymes = starterEnzymes;
 let enzymeCatalogState = "local";
 let enzymeCatalogCount = starterEnzymes.length;
+let enzymeCatalogSource = "";
+let enzymeCatalogDate = "";
+const siteData = { version: "", publicContact: "", hasSecurityContact: false, ensemblReleases: [] };
+let showAllNaturalCandidates = false;
+let batchRunning = false;
+let batchStopRequested = false;
+let batchRows = [];
+let batchStatus = null;
 let selectedDesign = null;
 let currentLanguage = getInitialLanguage();
 let enzymeCatalogPromise = null;
+let enzymeCatalogRevision = 0;
 const requestCache = new Map();
 const snpResultCache = new Map();
 const ncbiAlleleCache = new Map();
@@ -222,20 +243,21 @@ const ENZYME_STORAGE_KEY = "trakcutEnzymeCatalogV2";
 const translations = {
   tr: {
     pageTitle: "TrakCut | SNP-RFLP Tasarım Platformu",
-    heroSubtitle: "PCR-RFLP için SNP Analizi, Restriksiyon Enzimi Seçimi ve Uyumsuz Primer Tasarımı",
+    heroSubtitle: "SNP ve indel PCR-RFLP için restriksiyon bölgesi taraması",
     heroDescription:
-      "Platform; rsID veya SNP dizisi üzerinden doğal restriksiyon bölgelerini tanımlar, gerektiğinde uyumsuzluk tabanlı yapay kesim bölgeleri tasarlar ve oluşacak fragman profillerini in silico olarak simüle eder.",
+      "Bir rsID veya varyant dizisinden doğal kesim bölgelerini bulun, baz değişimlerini ve fragman profillerini in silico simüle edin. TrakCut PCR primeri üretmez.",
     inputLabel: "rsID, yalnızca numara veya SNP dizisi",
     inputHelpAria: "Giriş örneği ve IUPAC kodları",
     inputPlaceholder: "rs243865, 243865 veya SNP dizisi girin",
     analyze: "Analiz",
     ready: "Hazır",
     scanDepth: "Tarama derinliği",
-    depthOne: "0-1 baz",
-    depthTwo: "2 baz",
+    depthOne: "En çok 1 baz",
+    depthTwo: "En çok 2 baz",
     flankWindow: "Dizi penceresi",
+    customFlankLabel: "Özel yan dizi uzunluğu (bp)",
     enzymeSet: "Enzim seti",
-    allRebase: "Tüm REBASE/EMBOSS",
+    allRebase: "REBASE (tümü)",
     fastPanel: "Hızlı panel",
     helpHtml:
       "Örnek: rs1801133 veya ACCCCGGGGTCCCTTCGAGCCCAGC[C/G]TCGGGGCGAGCCAAGGGGTGTCCTT<br />İndel örneği: AACTTTGGACCTCAGCCACAACC[AACT/DEL]GACCACTGTCCCTGAGAGATTATCCAACTGTTCCAGAAGCCTCAAGAATCTGATTC. Delesyon için [AACT/DEL] veya [AACT/-], insersiyon için eklenmiş alel dizisini doğrudan [TTA/TTATCTTA] ya da INS: ile [TTA/INS:TTATCTTA] yazabilirsiniz.<br />IUPAC: R=A/G, Y=C/T, W=A/T, S=C/G, M=A/C, K=G/T, N=A/C/G/T.<br />41 bp'den büyük pencere istiyorsanız, dizi penceresi altında 41-500 bp arasında bir sayı yazın.",
@@ -257,15 +279,13 @@ const translations = {
     viewsAria: "Analiz görünümleri",
     naturalEyebrow: "Doğal Kesim",
     naturalTitle: "Alele özgü restriksiyon enzimleri",
-    mismatchEyebrow: "Uyumsuz Primer Tasarımı",
+    mismatchEyebrow: "Simüle edilmiş baz değişimi",
     oneBaseTitle: "Ticari 1 baz değişimli öneriler",
     twoBaseTitle: "Ticari 2 baz değişimli öneriler",
     naturalGroup: "Doğal",
     noChangeNatural: "Yok (doğal RFLP)",
     motifStart: "Motif başlangıcı {position}",
     baseUnit: "baz",
-    primerNear3: "Primer 3' yakını",
-    primerInternal: "Primer içi",
     mismatchOriginalSequence: "Orijinal sekans",
     mismatchMutatedSequence: "Mismatch sonrası sekans",
     introducedMismatch: "Mismatch bazı",
@@ -284,8 +304,8 @@ const translations = {
     thTargetAllele: "Hedef alel",
     thBaseChange: "Baz değişimi",
     thChange: "Değişiklik",
-    thLocus: "Yer",
-    thPrimerScore: "Primer skoru",
+    thLocus: "Motif başlangıcı",
+    thDesignScore: "Sezgisel puan",
     thEngineeredMotif: "Yapay motif",
     emptyInput: "SNP dizisi veya rsID girin.",
     invalidInput:
@@ -303,7 +323,7 @@ const translations = {
     featuredNaturalBasis: "Ticari doğal adaylar; hedef aleldeki ek kesim sayısı, katalog önceliği ve ad sırasıyla karşılaştırıldı.",
     featuredEngineeredBasis: "Ticari uyumsuzluk adayları; değişiklik sayısı, tasarım puanı ve katalog önceliğiyle karşılaştırıldı.",
     featuredCaution: "Bu bir deneysel öneri değildir. Sonuçlar girilen dizi penceresine aittir; gerçek PCR ürünü, primerler ve enzim koşulları laboratuvarda doğrulanmalıdır.",
-    featuredSuppliers: "REBASE tedarik kodları",
+    featuredSuppliers: "Katalog tedarikçileri",
     featuredFragments: "Beklenen pencere fragmanları",
     featuredAdditionalCuts: "Hedef alelde {count} ek kesim var; jel ayrımı ve küçük fragmanların görünürlüğünü kontrol edin.",
     gelSimulationNote: "In silico dizi penceresi simülasyonu; deneysel jel veya doğrulanmış PCR amplikonu değildir.",
@@ -343,7 +363,7 @@ const translations = {
     updatingEnzymes: "REBASE enzim verisi güvenli HTTPS bağlantısıyla güncelleniyor...",
     enzymeUpdateDone: "Enzim verisi güncellendi; {count} enzim hazır.",
     enzymeUpdateError: "Enzim verisi güncellenemedi: {message}",
-    enzymeUpdateCooldown: "Güvenli güncelleme aralığı dolmadı; mevcut {count} enzimlik katalog kullanılmaya devam ediyor.",
+    enzymeUpdateCooldown: "Ortak güncelleme aralığı dolmadı. Yaklaşık {seconds} sn sonra tekrar deneyin; mevcut katalog korundu.",
     enzymeUpdateSecureFallback: "Güvenli REBASE bağlantısı şu anda kullanılamıyor; mevcut {count} enzimlik katalog korundu.",
     checkingAppUpdate: "Program güncellemesi kontrol ediliyor...",
     appUpdateNotConfigured: "Program güncellemesi için yayın adresi henüz tanımlı değil. Yeni installer yayınlandığında bu kontrol otomatik güncellemeye bağlanabilir.",
@@ -406,6 +426,7 @@ const translations = {
     noNatural: "Polimorfizmi ayıran doğal kesim bulunamadı. Uyumsuz primer tasarımı sekmesindeki yapay seçenekler değerlendirilebilir.",
     noOneBase: "Ticari 1 baz önerisi bulunamadı.",
     noTwoBase: "Ticari 2 baz önerisi bulunamadı.",
+    twoBaseDisabled: "2 baz değişimi taranmadı. Tarama derinliğini En çok 2 baz olarak seçin.",
     single: "Tekil",
     researchRecord: "Araştırma kaydı",
     supplierCountOne: "{count} tedarikçi",
@@ -435,25 +456,67 @@ const translations = {
     contactPublisher: "YıldızLab",
     contactAffiliation: "Trakya Üniversitesi Tıp Fakültesi, Biyofizik Anabilim Dalı",
     contactAddress: "22030 AD Merkez/Edirne",
-    contactEmail: "myildiz@live.com",
+    contactUnavailable: "TrakCut geliştirme ve bakım bilgileri.",
+    securityContact: "Güvenlik açığı bildirimi",
+    footerVersion: "TrakCut sürümü",
+    footerRebase: "REBASE katalog tarihi (UTC)",
+    footerEnsembl: "Ensembl’in bildirdiği veri sürümü",
+    footerReleaseNote: "Gösterilen Ensembl sürümü, önbellekteki kayıtların sürümünden farklı olabilir.",
+    resultsAria: "Analiz sonuçları",
+    downloadCsv: "CSV indir",
+    copyLink: "rsID bağlantısını kopyala",
+    copyLinkAria: "Paylaşılabilir rsID bağlantısı",
+    linkCopied: "rsID bağlantısı kopyalandı.",
+    linkCopyFallback: "Bağlantıyı aşağıdaki kutudan kopyalayabilirsiniz.",
+    csvFailed: "CSV oluşturulamadı. Lütfen tekrar deneyin.",
+    showAllNatural: "Tüm katalog eşleşmelerini göster",
+    showPrimaryNatural: "Yalnızca filtrelenmiş ticari adaylar",
+    naturalCount: "{visible} / {total} enzim grubu",
+    noPrimaryNatural: "Varsayılan ticari filtreye uyan doğal aday yok. Keşif amaçlı eşleşmeleri görmek için tümünü gösterin.",
+    naturalCutLegend: "Vurgulanan satırlarda varyant bölgesi dışında da kesim beklenir.",
+    naturalScopeNote: "Keşif eşleşmeleri kısa motif, modifikasyon bağımlılığı veya tedarik kaydı eksikliği içerebilir. Motif eşleşmesi tek başına kesimi doğrulamaz.",
+    mismatchScope: "Sezgisel puan, simüle edilmiş motif değişikliklerini sıralar; primer kalitesi veya deney performansı ölçmez.",
+    modificationDependent: "Modifiye DNA gerektirir",
+    shortMotif: "Kısa motif",
+    noCatalogSupplier: "Katalogda tedarikçi yok",
+    candidateDetails: "{enzyme} ayrıntıları",
+    batchTitle: "Toplu rsID analizi",
+    batchHint: "Boşluk, virgül veya satır sonuyla ayrılmış en çok 10 rsID girin. Mevcut tarama ayarları kullanılır; varyantlar sırayla işlenir.",
+    batchInput: "rsID listesi",
+    batchRun: "Toplu analizi başlat",
+    batchStop: "Bu varyanttan sonra durdur",
+    batchResult: "Sonuç / kaynak",
+    batchNatural: "Doğal gruplar",
+    batchMismatch: "Baz değişimi grupları",
+    batchTopCandidate: "Öne çıkan aday",
+    batchInvalid: "Yalnızca rsID veya rakamsal varyant kimlikleri girin.",
+    batchLimit: "Bir çalıştırmada en çok {count} benzersiz rsID kullanılabilir.",
+    batchProgress: "{done}/{total} — {id} işleniyor…",
+    batchStopping: "Mevcut varyant tamamlanınca duracak.",
+    batchFinished: "{done}/{total} varyant işlendi.",
+    batchStopped: "Durduruldu; {done}/{total} varyant işlendi.",
+    batchProviderBusy: "Veri servisi yoğun. Kalan sorgular gönderilmedi; daha sonra tekrar deneyin.",
+    batchComplete: "Analiz tamamlandı",
+    batchOffline: "Çevrimdışı katalog kullanıldı",
     urlTrimmed: "URL girdisi maksimum {count} karaktere kısaltıldı.",
   },
   en: {
     pageTitle: "TrakCut | SNP-RFLP Design Platform",
-    heroSubtitle: "SNP Analysis, Restriction Enzyme Selection and Mismatch Primer Design for PCR-RFLP",
+    heroSubtitle: "Restriction-site screening for SNP and indel PCR-RFLP",
     heroDescription:
-      "The platform identifies natural restriction sites from an rsID or SNP sequence, designs mismatch-based artificial cut sites when needed, and simulates the expected in silico fragment profiles.",
+      "Find natural restriction sites or simulate base changes and fragment profiles from an rsID or a variant sequence. TrakCut does not generate PCR primers.",
     inputLabel: "rsID, number or SNP sequence",
     inputHelpAria: "Input example and IUPAC codes",
     inputPlaceholder: "Enter rs243865, 243865 or an SNP sequence",
     analyze: "Analyze",
     ready: "Ready",
     scanDepth: "Scan depth",
-    depthOne: "0-1 bases",
-    depthTwo: "2 bases",
+    depthOne: "Up to 1 base",
+    depthTwo: "Up to 2 bases",
     flankWindow: "Sequence window",
+    customFlankLabel: "Custom flank length (bp)",
     enzymeSet: "Enzyme set",
-    allRebase: "All REBASE/EMBOSS",
+    allRebase: "REBASE (all)",
     fastPanel: "Fast panel",
     helpHtml:
       "Example: rs1801133 or ACCCCGGGGTCCCTTCGAGCCCAGC[C/G]TCGGGGCGAGCCAAGGGGTGTCCTT<br />Indel example: AACTTTGGACCTCAGCCACAACC[AACT/DEL]GACCACTGTCCCTGAGAGATTATCCAACTGTTCCAGAAGCCTCAAGAATCTGATTC. For deletion, use [AACT/DEL] or [AACT/-]; for insertion, enter the inserted allele sequence directly as [TTA/TTATCTTA] or with INS: as [TTA/INS:TTATCTTA].<br />IUPAC: R=A/G, Y=C/T, W=A/T, S=C/G, M=A/C, K=G/T, N=A/C/G/T.<br />If you need a window larger than 41 bp, enter a value between 41-500 bp below the sequence window.",
@@ -475,15 +538,13 @@ const translations = {
     viewsAria: "Analysis views",
     naturalEyebrow: "Natural Digest",
     naturalTitle: "Allele-specific restriction enzymes",
-    mismatchEyebrow: "Mismatch Primer Design",
+    mismatchEyebrow: "Simulated mismatch",
     oneBaseTitle: "Commercial 1-base mismatch candidates",
     twoBaseTitle: "Commercial 2-base mismatch candidates",
     naturalGroup: "Natural",
     noChangeNatural: "None (natural RFLP)",
     motifStart: "Motif start {position}",
     baseUnit: "base",
-    primerNear3: "Near primer 3' end",
-    primerInternal: "Inside primer",
     mismatchOriginalSequence: "Original sequence",
     mismatchMutatedSequence: "Sequence after mismatch",
     introducedMismatch: "Introduced mismatch base",
@@ -502,8 +563,8 @@ const translations = {
     thTargetAllele: "Target allele",
     thBaseChange: "Base change",
     thChange: "Change",
-    thLocus: "Locus",
-    thPrimerScore: "Primer score",
+    thLocus: "Motif start",
+    thDesignScore: "Heuristic score",
     thEngineeredMotif: "Engineered motif",
     emptyInput: "Enter an SNP sequence or rsID.",
     invalidInput:
@@ -521,7 +582,7 @@ const translations = {
     featuredNaturalBasis: "Commercial natural candidates were compared by extra cuts in the target allele, catalog priority and enzyme name.",
     featuredEngineeredBasis: "Commercial mismatch candidates were compared by change count, design score and catalog priority.",
     featuredCaution: "Not an experimentally validated recommendation. Results describe the input sequence window; the actual PCR product, primers and enzyme conditions require laboratory validation.",
-    featuredSuppliers: "REBASE supplier codes",
+    featuredSuppliers: "Catalog suppliers",
     featuredFragments: "Expected window fragments",
     featuredAdditionalCuts: "There are {count} extra cuts in the target allele; check band separation and small-fragment visibility.",
     gelSimulationNote: "In silico sequence-window simulation; not an experimental gel or a validated PCR amplicon.",
@@ -561,7 +622,7 @@ const translations = {
     updatingEnzymes: "Updating REBASE enzyme data over a secure HTTPS connection...",
     enzymeUpdateDone: "Enzyme data updated; {count} enzymes are ready.",
     enzymeUpdateError: "Enzyme data could not be updated: {message}",
-    enzymeUpdateCooldown: "The secure update interval has not elapsed; the current {count}-enzyme catalog remains active.",
+    enzymeUpdateCooldown: "The shared refresh interval has not elapsed. Try again in about {seconds} s; the existing catalog was retained.",
     enzymeUpdateSecureFallback: "The secure REBASE connection is unavailable; the current {count}-enzyme catalog was retained.",
     checkingAppUpdate: "Checking for app updates...",
     appUpdateNotConfigured: "No app update feed is configured yet. When a new installer feed is published, this control can be connected to automatic updates.",
@@ -624,6 +685,7 @@ const translations = {
     noNatural: "No natural polymorphism-discriminating digest was found. Artificial options in the mismatch design tabs can be evaluated.",
     noOneBase: "No commercial 1-base candidate was found.",
     noTwoBase: "No commercial 2-base candidate was found.",
+    twoBaseDisabled: "Two-base changes were not scanned. Select Up to 2 bases to include them.",
     single: "Single",
     researchRecord: "Research record",
     supplierCountOne: "{count} supplier",
@@ -653,7 +715,48 @@ const translations = {
     contactPublisher: "YıldızLab",
     contactAffiliation: "Trakya University Faculty of Medicine, Department of Biophysics",
     contactAddress: "22030 AD Merkez/Edirne, Turkey",
-    contactEmail: "myildiz@live.com",
+    contactUnavailable: "TrakCut development and maintenance information.",
+    securityContact: "Report a security issue",
+    footerVersion: "TrakCut version",
+    footerRebase: "REBASE catalog date (UTC)",
+    footerEnsembl: "Ensembl reported data release",
+    footerReleaseNote: "The Ensembl release is reported by the service and may differ from cached records.",
+    resultsAria: "Analysis results",
+    downloadCsv: "Download CSV",
+    copyLink: "Copy rsID link",
+    copyLinkAria: "Shareable rsID link",
+    linkCopied: "rsID link copied.",
+    linkCopyFallback: "You can copy the link from the field below.",
+    csvFailed: "Could not create the CSV. Please try again.",
+    showAllNatural: "Show all catalog matches",
+    showPrimaryNatural: "Show only filtered commercial candidates",
+    naturalCount: "{visible} / {total} enzyme groups",
+    noPrimaryNatural: "No natural candidate matches the default commercial filter. Show all matches to explore catalog hits.",
+    naturalCutLegend: "Highlighted rows also cut outside the variant site.",
+    naturalScopeNote: "Exploratory rows can include short motifs, modification-dependent enzymes or enzymes without a catalog supplier. Motif matching alone does not establish cleavage.",
+    mismatchScope: "The heuristic score ranks simulated cut-site changes, not primer quality or experimental performance.",
+    modificationDependent: "Requires modified DNA",
+    shortMotif: "Short motif",
+    noCatalogSupplier: "No catalog supplier",
+    candidateDetails: "{enzyme} details",
+    batchTitle: "Batch rsID analysis",
+    batchHint: "Enter up to 10 rsIDs separated by spaces, commas or newlines. The current scan settings apply; variants are processed one at a time.",
+    batchInput: "rsID list",
+    batchRun: "Run batch",
+    batchStop: "Stop after current variant",
+    batchResult: "Result / source",
+    batchNatural: "Natural groups",
+    batchMismatch: "Mismatch groups",
+    batchTopCandidate: "Top candidate",
+    batchInvalid: "Enter only rsIDs or numeric variant identifiers.",
+    batchLimit: "Each run can contain up to {count} unique rsIDs.",
+    batchProgress: "{done}/{total} — processing {id}…",
+    batchStopping: "Stopping after the current variant.",
+    batchFinished: "Processed {done}/{total} variants.",
+    batchStopped: "Stopped after {done}/{total} variants.",
+    batchProviderBusy: "The data service is busy. Remaining queries were not sent; try again later.",
+    batchComplete: "Analysis complete",
+    batchOffline: "Used the offline catalog",
     urlTrimmed: "URL input was shortened to {count} characters.",
   },
 };
@@ -730,7 +833,12 @@ function applyLanguage() {
   setText("#contactPublisher", t("contactPublisher"));
   setText("#contactAffiliation", t("contactAffiliation"));
   setText("#contactAddress", t("contactAddress"));
-  setText("#contactEmail", t("contactEmail"));
+  document.querySelectorAll("[data-i18n]").forEach((node) => { node.textContent = t(node.dataset.i18n); });
+  document.querySelector("#analysisResults")?.setAttribute("aria-label", t("resultsAria"));
+  document.querySelector("#shareLinkField")?.setAttribute("aria-label", t("copyLinkAria"));
+  document.querySelector(".batch-table")?.setAttribute("aria-label", t("batchTitle"));
+  renderSiteData();
+  renderBatch();
   if (aboutUpdateStatus && aboutUpdateStatus.textContent.trim() === "-") {
     aboutUpdateStatus.textContent = t("aboutUpdateIdle");
   }
@@ -738,8 +846,8 @@ function applyLanguage() {
   setLabelTextForControl("scanDepth", t("scanDepth"));
   setSelectOptionText("#scanDepth", "1", t("depthOne"));
   setSelectOptionText("#scanDepth", "2", t("depthTwo"));
-  setLabelTextForControl("enzymeSet", t("enzymeSet"));
   setText("#enzymeSetLabelText", t("enzymeSet"));
+  flankSizeCustomInput?.setAttribute("aria-label", t("customFlankLabel"));
   setSelectOptionText("#enzymeSet", "all", t("allRebase"));
   setSelectOptionText("#enzymeSet", "common", t("fastPanel"));
   const inputHelpDetail = document.querySelector("#inputHelpDetail");
@@ -851,7 +959,7 @@ function designTableHeaders() {
     t("thBaseChange"),
     t("thChange"),
     t("thLocus"),
-    t("thPrimerScore"),
+    t("thDesignScore"),
     t("thSupply"),
     t("thEngineeredMotif"),
       t("thDetail"),
@@ -867,8 +975,32 @@ document.querySelectorAll("[data-language]").forEach((button) => {
 
 document.querySelector("#retryAnalysisButton")?.addEventListener("click", () => {
   if (typeof form.requestSubmit === "function") form.requestSubmit();
-  else runAnalysis();
+  else runAnalysis({ scrollToResults: true });
 });
+
+document.querySelector("#showAllNatural")?.addEventListener("click", () => {
+  if (!currentState) return;
+  showAllNaturalCandidates = !showAllNaturalCandidates;
+  if (!showAllNaturalCandidates && selectedDesign?.type === "natural" && !isPrimaryCandidate(selectedDesign)) {
+    selectedDesign = null;
+    drawGel(currentState);
+  }
+  setText("#exportStatus", "");
+  renderNatural(currentState.natural);
+  renderResultActions();
+});
+document.querySelector("#downloadResults")?.addEventListener("click", downloadAnalysisCsv);
+document.querySelector("#copyResultLink")?.addEventListener("click", copyResultLink);
+document.querySelector("#batchForm")?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  void runBatchAnalysis();
+});
+document.querySelector("#stopBatch")?.addEventListener("click", () => {
+  if (!batchRunning) return;
+  batchStopRequested = true;
+  setBatchStatus("batchStopping");
+});
+document.querySelector("#downloadBatch")?.addEventListener("click", downloadBatchCsv);
 
 document.querySelector("#featuredCandidate")?.addEventListener("click", (event) => {
   if (!event.target.closest("[data-preview-candidate]") || !currentState) return;
@@ -959,26 +1091,38 @@ snpInput?.addEventListener("keydown", (event) => {
 
 form.addEventListener("submit", (event) => {
   event.preventDefault();
+  if (batchRunning) return;
   const input = normalizeSnpInput(snpInput.value);
   snpInput.value = input;
   resizeSnpInput();
-  if (input) {
-    const url = new URL(window.location.href);
-    url.searchParams.set("rs", input);
-    window.history.replaceState({}, "", url);
-  }
-  runAnalysis();
+  setVariantInLocation(input);
+  void runAnalysis({ scrollToResults: true });
 });
 
-tabs.forEach((tab) => {
+tabs.forEach((tab, index) => {
   tab.addEventListener("click", () => {
-    document.querySelector(".tab.active").classList.remove("active");
+    tabs.forEach((item) => {
+      item.classList.toggle("active", item === tab);
+      item.setAttribute("aria-selected", String(item === tab));
+      item.tabIndex = item === tab ? 0 : -1;
+    });
     document.querySelector(".tab-panel.active").classList.remove("active");
-    tab.classList.add("active");
     document.querySelector(`#${tab.dataset.tab}Panel`).classList.add("active");
     if (tab.dataset.tab === "gel" && currentState) {
       drawGel(currentState);
     }
+  });
+  tab.addEventListener("keydown", (event) => {
+    const next = {
+      ArrowLeft: (index + tabs.length - 1) % tabs.length,
+      ArrowRight: (index + 1) % tabs.length,
+      Home: 0,
+      End: tabs.length - 1,
+    }[event.key];
+    if (!Number.isInteger(next)) return;
+    event.preventDefault();
+    tabs[next].focus();
+    tabs[next].click();
   });
 });
 
@@ -991,6 +1135,7 @@ document.querySelector("#sourceToggle")?.addEventListener("click", () => {
   const isOpening = detail.hidden;
   detail.hidden = !isOpening;
   button.textContent = isOpening ? t("close") : t("detail");
+  button.setAttribute("aria-expanded", String(isOpening));
 });
 
 refreshEnzymesButton?.addEventListener("click", refreshEnzymeCatalogFromServer);
@@ -1022,7 +1167,8 @@ document.querySelector("#inputHelpToggle")?.addEventListener("click", () => {
   button.setAttribute("aria-expanded", String(isOpening));
 });
 
-async function runAnalysis() {
+async function runAnalysis({ scrollToResults = false } = {}) {
+  if (batchRunning) return;
   const requestId = ++analysisRequestId;
   resetAnalysisView();
   setAnalysisBusy(false);
@@ -1066,6 +1212,7 @@ async function runAnalysis() {
     await ensureEnzymeCatalog(enzymeSet);
     if (requestId !== analysisRequestId) return;
     const activeEnzymes = withIsomerMetadata(enzymes.filter((enzyme) => enzymeSet === "all" || enzyme.set === "common"));
+    const catalog = catalogProvenance(enzymeSet);
     setAnalysisStatus("scanningEnzymes", { count: activeEnzymes.length }, "loading", 4);
     // Give the browser a paint opportunity before the synchronous motif scan.
     if (window.requestAnimationFrame) {
@@ -1074,20 +1221,27 @@ async function runAnalysis() {
     }
     const natural = findNaturalRflp(snp, activeEnzymes);
     const engineered = findEngineeredCuts(snp, activeEnzymes, maxChanges);
-    const prioritized = buildPrioritizedDesigns(natural, engineered, maxChanges);
+    const prioritized = buildPrioritizedDesigns(natural, engineered, maxChanges, activeEnzymes);
 
-    currentState = { snp, natural, engineered, prioritized, enzymeCount: activeEnzymes.length };
+    currentState = { snp, queryId: input, natural, engineered, prioritized, activeEnzymes, catalog, flankSize, maxChanges, enzymeCount: activeEnzymes.length };
     renderSnp(snp);
     renderNatural(natural);
     renderEngineered(prioritized);
     drawGel(currentState);
     renderFeaturedCandidate(currentState);
+    renderResultActions();
+    renderSiteData();
     setAnalysisStatus("analyzed", {}, "success");
     submitButton.classList.add("is-complete");
     submitCompletionTimer = window.setTimeout(() => {
       submitButton.classList.remove("is-complete");
       submitCompletionTimer = undefined;
     }, 1400);
+    if (scrollToResults && window.matchMedia?.("(max-width: 640px)").matches) {
+      const results = document.querySelector("#analysisResults");
+      results?.focus({ preventScroll: true });
+      results?.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    }
   } catch (error) {
     if (requestId !== analysisRequestId) return;
     console.error(error);
@@ -1103,6 +1257,8 @@ async function runAnalysis() {
 
 function setAnalysisBusy(busy) {
   submitButton.disabled = busy;
+  const batchButton = document.querySelector("#runBatch");
+  if (batchButton) batchButton.disabled = busy || batchRunning;
   submitButton.classList.toggle("is-loading", busy);
   document.querySelector("#analysisWorkspace")?.setAttribute("aria-busy", String(busy));
   if (busy) renderLoadingResults();
@@ -1123,7 +1279,7 @@ function setAnalysisStatus(key, params = {}, tone = "", stage = 1) {
 function renderAnalysisStatus() {
   const { key, params, tone } = analysisStatus;
   const values = key === "analyzed" && currentState
-    ? { id: variantDisplayId(currentState.snp), count: currentState.enzymeCount, source: enzymeSourceText() }
+    ? { id: variantDisplayId(currentState.snp), count: currentState.enzymeCount, source: enzymeSourceText(currentState.catalog) }
     : params;
   setStatus(t(key, values), tone);
   snpInput.setAttribute("aria-invalid", String(tone === "error"));
@@ -1241,23 +1397,23 @@ async function ensureEnzymeCatalog(enzymeSet) {
     await enzymeCatalogPromise;
   } catch (error) {
     enzymeCatalogPromise = null;
-    enzymeCatalogState = "local";
-    enzymeCatalogCount = starterEnzymes.length;
-    enzymes = starterEnzymes;
   }
 }
 
 async function loadEnzymeCatalog() {
+  const revision = enzymeCatalogRevision;
   const response = await fetch("/api/rebase/enzymes");
   if (!response.ok) {
     throw new Error(t("rebaseError", { status: response.status }));
   }
   const data = await response.json();
+  if (revision !== enzymeCatalogRevision) return;
   applyEnzymeCatalog(data, "rebase");
   saveEnzymeCatalogToStorage(data);
 }
 
 function applyEnzymeCatalog(data, state) {
+  if (!Array.isArray(data.enzymes) || !data.enzymes.length) throw new Error("Empty enzyme catalog");
   const commonByName = new Map(starterEnzymes.map((enzyme) => [enzyme.name, enzyme]));
   enzymes = data.enzymes.map((enzyme) => ({
     ...enzyme,
@@ -1265,6 +1421,10 @@ function applyEnzymeCatalog(data, state) {
   }));
   enzymeCatalogState = state;
   enzymeCatalogCount = data.count || enzymes.length;
+  enzymeCatalogSource = typeof data.source === "string" ? data.source : "REBASE/EMBOSS";
+  const time = Date.parse(data.refreshedAt);
+  enzymeCatalogDate = Number.isFinite(time) ? new Date(time).toISOString() : "";
+  renderSiteData();
 }
 
 function restoreEnzymeCatalogFromStorage() {
@@ -1287,22 +1447,33 @@ async function refreshEnzymeCatalogFromServer() {
   refreshEnzymesButton.disabled = true;
   setStatus(t("updatingEnzymes"));
   try {
-    const response = await fetch("/api/rebase/refresh", { cache: "no-store" });
-    if (!response.ok) {
-      throw new Error(response.status);
-    }
+    const response = await fetch("/api/rebase/refresh", {
+      method: "POST",
+      cache: "no-store",
+      headers: { "X-TrakCut-Refresh": "1" },
+    });
     const data = await response.json();
+    if (response.status === 429) {
+      const seconds = Number(response.headers.get("Retry-After"));
+      setStatus(t("enzymeUpdateCooldown", { seconds: Number.isFinite(seconds) && seconds > 0 ? seconds : 600 }), "error");
+      return;
+    }
+    if (response.status === 503 && data.reason === "unavailable") {
+      if (Array.isArray(data.enzymes) && data.enzymes.length && enzymeCatalogState === "local") {
+        applyEnzymeCatalog(data, "rebase");
+        saveEnzymeCatalogToStorage(data);
+      }
+      setStatus(t("enzymeUpdateSecureFallback", { count: enzymeCatalogCount }), "error");
+      return;
+    }
+    if (!response.ok || !data.updated) throw new Error(String(response.status));
     if (!Array.isArray(data.enzymes) || !data.enzymes.length) {
       throw new Error("empty catalog");
     }
+    enzymeCatalogRevision += 1;
     applyEnzymeCatalog(data, "rebase");
     saveEnzymeCatalogToStorage(data);
     enzymeCatalogPromise = null;
-    if (!data.updated) {
-      const messageKey = data.reason === "cooldown" ? "enzymeUpdateCooldown" : "enzymeUpdateSecureFallback";
-      setStatus(t(messageKey, { count: enzymeCatalogCount }), data.reason === "cooldown" ? "success" : "error");
-      return;
-    }
     setStatus(t("enzymeUpdateDone", { count: enzymeCatalogCount }));
   } catch (error) {
     setStatus(t("enzymeUpdateError", { message: error.message || error }), "error");
@@ -1445,6 +1616,8 @@ function saveEnzymeCatalogToStorage(data) {
       ENZYME_STORAGE_KEY,
       JSON.stringify({
         savedAt: new Date().toISOString(),
+        refreshedAt: data.refreshedAt || "",
+        source: data.source || "",
         count: data.count || data.enzymes?.length || 0,
         enzymes: data.enzymes || [],
       }),
@@ -1473,14 +1646,289 @@ function refreshEnzymeCatalogInBackground() {
   });
 }
 
-function enzymeSourceText() {
-  if (enzymeCatalogState === "rebase") {
-    return t("enzymeSourceRebase", { count: enzymeCatalogCount });
+function catalogProvenance(enzymeSet) {
+  return {
+    state: enzymeCatalogState,
+    source: enzymeCatalogSource || "TrakCut fast panel",
+    date: enzymeCatalogDate,
+    count: enzymeCatalogCount,
+    enzymeSet,
+  };
+}
+
+function enzymeSourceText(catalog = catalogProvenance()) {
+  if (catalog.state === "rebase") {
+    return t("enzymeSourceRebase", { count: catalog.count });
   }
-  if (enzymeCatalogState === "rebase-cache") {
-    return t("enzymeSourceCached", { count: enzymeCatalogCount });
+  if (catalog.state === "rebase-cache") {
+    return t("enzymeSourceCached", { count: catalog.count });
   }
   return t("enzymeSourceLocal");
+}
+
+function renderSiteData() {
+  setText("#footerVersion", siteData.version || "—");
+  const date = currentState ? currentState.catalog?.date : enzymeCatalogDate;
+  setText("#footerRebase", date ? date.slice(0, 10) : "—");
+  setText("#footerEnsembl", siteData.ensemblReleases.join(" / ") || "—");
+  setText("#contactBody", t(siteData.publicContact ? "contactBody" : "contactUnavailable"));
+  const contact = document.querySelector("#contactEmail");
+  if (contact) {
+    contact.textContent = siteData.publicContact;
+    contact.hidden = !siteData.publicContact;
+    if (siteData.publicContact) contact.href = `mailto:${siteData.publicContact}`;
+    else contact.removeAttribute("href");
+  }
+  const security = document.querySelector("#securityContact");
+  if (security) security.hidden = !siteData.hasSecurityContact;
+}
+
+async function loadSiteData() {
+  await Promise.allSettled([
+    fetchJson("/api/app/info", 6000).then((data) => {
+      siteData.version = /^\d+\.\d+\.\d+(?:[-+][a-z0-9.+-]+)?$/i.test(data?.version) ? data.version : "";
+      siteData.publicContact = /^[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(data?.publicContact)
+        ? data.publicContact : "";
+      siteData.hasSecurityContact = Boolean(siteData.publicContact && data.hasSecurityContact === true);
+      renderSiteData();
+    }),
+    fetchJson(`${ENSEMBL_BASE_URL}/info/data`, 7000).then((data) => {
+      siteData.ensemblReleases = Array.isArray(data?.releases)
+        ? data.releases.filter((release) => Number.isInteger(release) && release > 0)
+        : [];
+      renderSiteData();
+    }),
+  ]);
+}
+
+function setVariantInLocation(input) {
+  const url = new URL(window.location.href);
+  if (/^rs\d{1,12}$/i.test(input)) url.searchParams.set("rs", input.toLowerCase());
+  else url.searchParams.delete("rs");
+  // A custom sequence is analyzed locally and never placed in a share URL.
+  window.history.replaceState({}, "", url);
+}
+
+function shareableVariantUrl(value) {
+  if (!/^rs\d{1,12}$/i.test(value || "")) return "";
+  const url = new URL(PUBLIC_TRAKCUT_URL);
+  url.searchParams.set("rs", value.toLowerCase());
+  return url.href;
+}
+
+function renderResultActions() {
+  const controls = document.querySelector("#resultsActions");
+  if (controls) controls.hidden = !currentState;
+  const copyButton = document.querySelector("#copyResultLink");
+  if (copyButton) copyButton.hidden = !shareableVariantUrl(currentState?.queryId);
+  const exportButton = document.querySelector("#downloadResults");
+  if (exportButton) exportButton.disabled = !currentState ||
+    (!displayedNaturalResults(currentState.natural).length && !currentState.prioritized.some((item) => item.type === "engineered"));
+}
+
+async function copyResultLink() {
+  const state = currentState;
+  const url = shareableVariantUrl(state?.queryId);
+  if (!url) return;
+  try {
+    await navigator.clipboard.writeText(url);
+    if (state !== currentState) return;
+    setText("#exportStatus", t("linkCopied"));
+    const field = document.querySelector("#shareLinkField");
+    if (field) field.hidden = true;
+  } catch {
+    if (state !== currentState) return;
+    const field = document.querySelector("#shareLinkField");
+    if (!field) return;
+    field.hidden = false;
+    field.value = url;
+    field.focus();
+    field.select();
+    setText("#exportStatus", t("linkCopyFallback"));
+  }
+}
+
+function csvCell(value) {
+  let text = String(value ?? "");
+  // Spreadsheet programs may interpret untrusted labels as formulas even
+  // inside quoted CSV cells. Preserve numeric fields as numbers.
+  if (typeof value !== "number" && /^(?:[\s\u0000-\u001f\u007f\uFEFF]*[=+\-@]|[\t\r\n])/u.test(text)) text = `'${text}`;
+  return `"${text.replaceAll('"', '""')}"`;
+}
+
+function downloadCsv(rows, filename) {
+  const csv = rows.map((row) => row.map(csvCell).join(",")).join("\r\n");
+  const url = URL.createObjectURL(new Blob(["\uFEFF", csv, "\r\n"], { type: "text/csv;charset=utf-8" }));
+  try {
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.click();
+  } finally {
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+}
+
+function buildAnalysisCsvRows(state, natural, version, releases) {
+  const { snp, catalog, flankSize, maxChanges } = state;
+  const rsId = /^rs\d{1,12}$/i.test(state.queryId || "") ? state.queryId : "";
+  const rows = [[
+    "rsid", "candidate_type", "enzymes", "motif", "target_allele", "motif_start_1based",
+    "changes", "heuristic_score_out_of_100", "target_fragments_bp", "target_extra_sites",
+    "catalog_suppliers", "catalog_caution", "window_bp", "assembly", "requested_flank_bp",
+    "max_mismatches", "variant_source", "trakcut_version", "enzyme_set", "catalog_source",
+    "catalog_date_utc", "ensembl_reported_releases",
+  ]];
+  const metadata = [
+    snp.assembly || snp.build || "", snp.isCustom ? "" : flankSize, maxChanges, variantSourceText(snp),
+    version, catalog?.enzymeSet, catalog?.source, catalog?.date, releases.join(" / "),
+  ];
+  for (const group of groupNaturalResults(natural, snp)) {
+    for (const hit of group.results) {
+      const canSimulate = hit.catalogCaution !== "modificationDependent";
+      rows.push([
+        rsId, "natural", group.enzymeNames.join(" / "), hit.motif, hit.allele, hit.position, "", "",
+        canSimulate ? hit.fragments.join(" / ") : "", canSimulate ? hit.nonSnpCuts?.length || 0 : "", supplierListText(group),
+        hit.catalogCaution ? t(hit.catalogCaution) : "", hit.sequenceLength, ...metadata,
+      ]);
+    }
+  }
+  for (const design of state.prioritized.filter((item) => item.type === "engineered")) {
+    const windowLength = alleleSequenceLength(snp, design.allele);
+    const bands = bandsForSelectedDesign(snp, design.allele, design, windowLength, state);
+    rows.push([
+      rsId, "mismatch", groupedEnzymeLabel(design), design.motif, design.allele, design.locus,
+      design.changeText, scoreValue(design), bands.join(" / "), 0,
+      supplierListText(design), "", windowLength, ...metadata,
+    ]);
+  }
+  return rows;
+}
+
+function downloadAnalysisCsv() {
+  if (!currentState) return;
+  try {
+    const id = /^rs\d{1,12}$/i.test(currentState.queryId) ? currentState.queryId : "custom";
+    const rows = buildAnalysisCsvRows(currentState, displayedNaturalResults(currentState.natural), siteData.version, siteData.ensemblReleases);
+    if (rows.length > 1) downloadCsv(rows, `trakcut-${id}.csv`);
+  } catch {
+    setText("#exportStatus", t("csvFailed"));
+  }
+}
+
+function parseBatchInput(value) {
+  const input = String(value || "").trim();
+  if (!input || input.length > 512) throw analysisError("batchInvalid");
+  const variants = input.split(/[\s,;]+/).filter(Boolean).map(normalizeSnpInput);
+  if (!variants.length || variants.some((id) => !/^rs\d{1,12}$/i.test(id))) throw analysisError("batchInvalid");
+  const ids = [...new Set(variants.map((id) => id.toLowerCase().replace(/^rs0+(?=\d)/, "rs")))];
+  if (ids.length > MAX_BATCH_VARIANTS) throw analysisError("batchLimit");
+  return ids;
+}
+
+function setBatchStatus(key, params = {}) {
+  batchStatus = { key, params };
+  renderBatch();
+}
+
+function renderBatch() {
+  setText("#batchStatus", batchStatus ? t(batchStatus.key, batchStatus.params) : "");
+  const body = document.querySelector("#batchResults");
+  if (body) {
+    body.innerHTML = batchRows.map((row) => `<tr>
+      <th scope="row">${escapeHtml(row.id)}</th>
+      <td>${escapeHtml(t(row.status, { id: row.id }))}${row.snp ? `<small>${escapeHtml(variantSourceText(row.snp))}</small>` : ""}</td>
+      <td>${escapeHtml(row.natural ?? "—")}</td><td>${escapeHtml(row.mismatch ?? "—")}</td>
+      <td>${escapeHtml(row.candidate || "—")}</td>
+    </tr>`).join("");
+  }
+  const table = document.querySelector("#batchTableWrap");
+  if (table) table.hidden = !batchRows.length;
+  const exportButton = document.querySelector("#downloadBatch");
+  if (exportButton) exportButton.hidden = batchRunning || !batchRows.length;
+  const stopButton = document.querySelector("#stopBatch");
+  if (stopButton) {
+    stopButton.hidden = !batchRunning;
+    stopButton.disabled = batchStopRequested;
+  }
+}
+
+async function runBatchAnalysis() {
+  if (batchRunning || submitButton.disabled) return;
+  let ids;
+  try {
+    ids = parseBatchInput(document.querySelector("#batchInput")?.value);
+  } catch (error) {
+    setBatchStatus(error.code || "batchInvalid", { count: MAX_BATCH_VARIANTS });
+    return;
+  }
+  const enzymeSet = document.querySelector("#enzymeSet").value;
+  const maxChanges = Number(document.querySelector("#scanDepth").value);
+  const flankSize = getSelectedFlankSize();
+  const runButton = document.querySelector("#runBatch");
+  batchRunning = true;
+  batchStopRequested = false;
+  batchRows = [];
+  runButton.disabled = true;
+  submitButton.disabled = true;
+  const total = ids.length;
+  setBatchStatus("batchProgress", { id: ids[0], done: 0, total });
+  let providerBusy = false;
+  try {
+    await ensureEnzymeCatalog(enzymeSet);
+    const activeEnzymes = withIsomerMetadata(enzymes.filter((enzyme) => enzymeSet === "all" || enzyme.set === "common"));
+    const catalog = catalogProvenance(enzymeSet);
+    for (const id of ids) {
+      if (batchStopRequested) break;
+      setBatchStatus("batchProgress", { id, done: batchRows.length, total });
+      try {
+        const snp = await parseSnpInput(id, flankSize);
+        const natural = findNaturalRflp(snp, activeEnzymes);
+        const engineered = findEngineeredCuts(snp, activeEnzymes, maxChanges);
+        const prioritized = buildPrioritizedDesigns(natural, engineered, maxChanges, activeEnzymes);
+        const candidate = chooseFeaturedDesign({ natural, prioritized });
+        batchRows.push({
+          id, snp, status: snp.usedOfflineFallback ? "batchOffline" : "batchComplete", catalog, flankSize, maxChanges,
+          natural: groupNaturalResults(natural.filter(isPrimaryCandidate), snp).length,
+          mismatch: prioritized.filter((item) => item.type === "engineered").length,
+          candidate: candidate ? groupedEnzymeLabel(candidate) : "",
+        });
+        providerBusy = snp.usedOfflineFallback && ["UPSTREAM_BUSY", "RATE_LIMITED"].includes(snp.fallbackReason);
+      } catch (error) {
+        const status = analysisErrorKey(error);
+        batchRows.push({ id, status, catalog, flankSize, maxChanges });
+        providerBusy = status === "upstreamBusy";
+      }
+      renderBatch();
+      if (providerBusy || batchStopRequested) break;
+      if (batchRows.length < total) await new Promise((resolve) => window.setTimeout(resolve, 500));
+    }
+    setBatchStatus(providerBusy ? "batchProviderBusy" : batchStopRequested ? "batchStopped" : "batchFinished",
+      { done: batchRows.length, total });
+  } catch {
+    setBatchStatus("liveDataUnavailable");
+  } finally {
+    batchRunning = false;
+    batchStopRequested = false;
+    runButton.disabled = false;
+    submitButton.disabled = false;
+    renderBatch();
+  }
+}
+
+function downloadBatchCsv() {
+  if (!batchRows.length || batchRunning) return;
+  try {
+    downloadCsv([[
+      "rsid", "status", "variant_source", "filtered_natural_groups", "mismatch_groups", "top_candidate",
+      "requested_flank_bp", "max_mismatches", "enzyme_set", "catalog_source", "catalog_date_utc", "trakcut_version",
+    ], ...batchRows.map((row) => [
+      row.id, row.status, row.snp ? variantSourceText(row.snp) : "", row.natural, row.mismatch, row.candidate,
+      row.flankSize, row.maxChanges, row.catalog?.enzymeSet, row.catalog?.source, row.catalog?.date, siteData.version,
+    ])], "trakcut-batch.csv");
+  } catch {
+    setBatchStatus("csvFailed");
+  }
 }
 
 async function parseSnpInput(input, flankSize, onProgress = () => {}) {
@@ -1495,6 +1943,7 @@ async function parseSnpInput(input, flankSize, onProgress = () => {}) {
           ...snpDatabase[normalized],
           region: snpDatabase[normalized].region || { tone: "unavailable", detailKey: "regionFetchFailed" },
           usedOfflineFallback: true,
+          fallbackReason: error?.code || "",
         };
       }
       throw error;
@@ -1618,7 +2067,8 @@ async function fetchSnpFromEnsemblLive(rsId, flankSize, onProgress = () => {}) {
         placement,
       };
     } catch (ncbiError) {
-      throw analysisError("UPSTREAM_UNAVAILABLE");
+      const busy = [ensemblError, ncbiError].some((error) => ["UPSTREAM_BUSY", "RATE_LIMITED"].includes(error?.code));
+      throw analysisError(busy ? "UPSTREAM_BUSY" : "UPSTREAM_UNAVAILABLE");
     }
   });
   const genePromise = withSoftTimeout(fetchGeneName(mapping, variation, ncbi), GENE_REMOTE_TIMEOUT_MS, t("geneNotFound"));
@@ -1688,6 +2138,7 @@ async function fetchSnpFromEnsemblLive(rsId, flankSize, onProgress = () => {}) {
 
   return {
     id: variation?.name || resolvedNcbi?.id || rsId,
+    assembly: sequenceResult.assembly || mapping.assembly_name || resolvedNcbi?.assembly || "",
     gene,
     region: regionWithContext,
     alleles,
@@ -2463,7 +2914,7 @@ async function fetchText(url, accept) {
         headers: { Accept: accept || "text/plain" },
       }).then((response) => {
         if (!response.ok) {
-          throw new Error(`Ensembl dizi yanıtı başarısız: ${response.status}`);
+          throw analysisError(response.status === 429 || response.status === 503 ? "UPSTREAM_BUSY" : "UPSTREAM_UNAVAILABLE");
         }
         return response.text().then((text) => {
           const contentType = response.headers.get("content-type") || "";
@@ -2500,6 +2951,15 @@ function setStatus(message, tone = "") {
 function resetAnalysisView() {
   currentState = null;
   selectedDesign = null;
+  showAllNaturalCandidates = false;
+  for (const selector of ["#resultsActions", "#naturalFilters", "#naturalCutLegend", "#naturalScopeNote", "#shareLinkField"]) {
+    const node = document.querySelector(selector);
+    if (node) node.hidden = true;
+  }
+  const shareLink = document.querySelector("#shareLinkField");
+  if (shareLink) shareLink.value = "";
+  setText("#exportStatus", "");
+  renderSiteData();
   const featured = document.querySelector("#featuredCandidate");
   if (featured) { featured.hidden = true; featured.innerHTML = ""; }
   const download = document.querySelector("#downloadGelButton");
@@ -2519,6 +2979,7 @@ function resetAnalysisView() {
   document.querySelector("#sourceName").textContent = "";
   document.querySelector("#sourceDetail").hidden = true;
   document.querySelector("#sourceToggle").textContent = t("detail");
+  document.querySelector("#sourceToggle").setAttribute("aria-expanded", "false");
   document.querySelector("#sequenceBox").innerHTML = "";
   document.querySelector("#naturalResults").innerHTML = `<tr><td class="empty-row" colspan="7">${t("initialEmpty")}</td></tr>`;
   document.querySelector("#oneBaseDesignResults").innerHTML = `<tr><td class="empty-row" colspan="10">${t("initialEmpty")}</td></tr>`;
@@ -2704,6 +3165,7 @@ function resultForCut(enzyme, allele, motifPosition, sequenceLength, type, seque
   const cutCoordinates = cutCoordinatesForPositions(enzyme, motifPositions, sequenceLength, sequence);
   const matchedSegment = sequence ? sequence.slice(motifPosition, motifPosition + enzyme.motif.length) : "";
   const matchedMotif = matchedMotifForPosition(sequence, motifPosition, enzyme).motif;
+  const catalogCaution = catalogCautionKey(enzyme);
   return {
     enzyme: enzyme.name,
     motif: enzyme.motif,
@@ -2717,11 +3179,13 @@ function resultForCut(enzyme, allele, motifPosition, sequenceLength, type, seque
     matchExplanation: motifExplanation(matchedMotif, matchedSegment),
     supplierText: supplierText(enzyme),
     supplierCodes: enzyme.supplierCodes || [],
+    suppliers: enzyme.suppliers || [],
+    catalogCaution,
     isomerClass: enzyme.isomerClass || "",
     isomerText: enzyme.isomerText || "Tekil",
     isomerTitle: enzyme.isomerTitle || enzyme.name,
     cutPaletteClass: `cut-palette-${paletteIndex(`${enzyme.name}-${enzyme.motif}`)}`,
-    warningClass: nonSnpCuts.length ? "multi-cut-warning" : "",
+    warningClass: nonSnpCuts.length && catalogCaution !== "modificationDependent" ? "multi-cut-warning" : "",
     nonSnpCuts: [...nonSnpCuts],
     sequenceLength,
     priority: enzyme.priority || 0,
@@ -2742,11 +3206,25 @@ function paletteIndex(value) {
 }
 
 function resultWarningText(result) {
-  return result.nonSnpCuts?.length ? t("multiCutWarning", {
+  return result.nonSnpCuts?.length && result.catalogCaution !== "modificationDependent" ? t("multiCutWarning", {
     length: result.sequenceLength,
     count: result.nonSnpCuts.length,
     positions: result.nonSnpCuts.map((position) => position + 1).join(", "),
   }) : "";
+}
+
+function catalogCautionKey(enzyme) {
+  if (MODIFICATION_DEPENDENT_ENZYMES.has(String(enzyme.name || "").toLowerCase())) return "modificationDependent";
+  if (String(enzyme.motif || "").length <= 2) return "shortMotif";
+  return enzyme.commercial ? "" : "noCatalogSupplier";
+}
+
+function isPrimaryCandidate(result) {
+  return Boolean(result.commercial && !result.catalogCaution);
+}
+
+function displayedNaturalResults(results) {
+  return showAllNaturalCandidates ? results : results.filter(isPrimaryCandidate);
 }
 
 function findEngineeredCuts(snp, enzymeList, maxChanges) {
@@ -2755,7 +3233,7 @@ function findEngineeredCuts(snp, enzymeList, maxChanges) {
   }
 
   const results = [];
-  const commercialEnzymes = enzymeList.filter((enzyme) => enzyme.commercial);
+  const commercialEnzymes = enzymeList.filter((enzyme) => !catalogCautionKey(enzyme));
   const sequencesByAllele = alleleSequenceMap(snp);
 
   snp.alleles.forEach((allele) => {
@@ -2803,6 +3281,7 @@ function findEngineeredCuts(snp, enzymeList, maxChanges) {
               enzyme: enzyme.name,
               supplierText: supplierText(enzyme),
               supplierCodes: enzyme.supplierCodes || [],
+              suppliers: enzyme.suppliers || [],
               isomerClass: enzyme.isomerClass || "",
               isomerText: enzyme.isomerText || "Tekil",
               isomerTitle: enzyme.isomerTitle || enzyme.name,
@@ -2815,7 +3294,7 @@ function findEngineeredCuts(snp, enzymeList, maxChanges) {
               motif: buildMutatedMotif(segment, changes),
               targetMotif: target.motif,
               cutProfile: `${targetProfile.cutPositions.length} hedef kesim`,
-              score: scorePrimerCandidate(changes, start, focusStart),
+              score: scoreMismatchCandidate(changes, start, focusStart),
             });
           }
         }
@@ -2927,9 +3406,9 @@ function motifPositionCache(sequencesByAllele) {
   };
 }
 
-function buildPrioritizedDesigns(natural, engineered, maxChanges) {
+function buildPrioritizedDesigns(natural, engineered, maxChanges, enzymeList = enzymes) {
   const naturalDesigns = natural
-    .filter((hit) => hit.commercial)
+    .filter(isPrimaryCandidate)
     .map((hit) => ({
       id: `natural-${hit.enzyme}-${hit.allele}-${hit.position}`,
       type: "natural",
@@ -2964,10 +3443,10 @@ function buildPrioritizedDesigns(natural, engineered, maxChanges) {
       changeText: result.changes
         .map((change) => `${change.from}${result.locus + change.index}${change.to}`)
         .join(", "),
-      locusText: result.changes.some((change) => change.index <= 2) ? t("primerNear3") : t("primerInternal"),
       scoreText: `${result.score}/100`,
       supplierText: result.supplierText,
       supplierCodes: result.supplierCodes || [],
+      suppliers: result.suppliers || [],
       isomerClass: result.isomerClass,
       isomerText: result.isomerText,
       isomerTitle: result.isomerTitle,
@@ -2979,7 +3458,7 @@ function buildPrioritizedDesigns(natural, engineered, maxChanges) {
       enzymeMotif: result.targetMotif || result.motif,
     }));
 
-  const distinctEngineeredDesigns = collapseIsomerDesigns(engineeredDesigns);
+  const distinctEngineeredDesigns = collapseIsomerDesigns(engineeredDesigns, enzymeList);
 
   const naturalTop = naturalDesigns
     .sort((a, b) => (b.priority || 0) - (a.priority || 0) || a.enzyme.localeCompare(b.enzyme))
@@ -3004,10 +3483,10 @@ function buildPrioritizedDesigns(natural, engineered, maxChanges) {
   return [...naturalTop, ...oneBaseTop, ...twoBaseTop];
 }
 
-function collapseIsomerDesigns(designs) {
-  const enzymeByNameAndMotif = new Map(enzymes.map((enzyme) =>
+function collapseIsomerDesigns(designs, enzymeList) {
+  const enzymeByNameAndMotif = new Map(enzymeList.map((enzyme) =>
     [`${enzyme.name}\u0000${enzyme.motif}`, enzyme]));
-  const enzymeByName = new Map(enzymes.map((enzyme) => [enzyme.name, enzyme]));
+  const enzymeByName = new Map(enzymeList.map((enzyme) => [enzyme.name, enzyme]));
   const groups = new Map();
   designs.forEach((design) => {
     const enzyme = enzymeByNameAndMotif.get(`${design.enzyme}\u0000${design.enzymeMotif}`)
@@ -3031,14 +3510,13 @@ function collapseIsomerDesigns(designs) {
         ...design,
         enzymeNames: [design.enzyme],
         supplierCodes: [...design.supplierCodes],
+        suppliers: [...design.suppliers],
       });
       return;
     }
     const group = groups.get(key);
     if (!group.enzymeNames.includes(design.enzyme)) group.enzymeNames.push(design.enzyme);
-    design.supplierCodes.forEach((code) => {
-      if (!group.supplierCodes.includes(code)) group.supplierCodes.push(code);
-    });
+    mergeCatalogSuppliers(group, design);
     group.commercial ||= design.commercial;
     group.priority = Math.max(group.priority, design.priority);
   });
@@ -3170,11 +3648,13 @@ function applyAbsoluteChanges(sequence, changes) {
   return chars.join("");
 }
 
-function scorePrimerCandidate(changes, start, snpIndex) {
-  const nearestThreePrimeDistance = Math.abs(start + 18 - snpIndex);
+function scoreMismatchCandidate(changes, start, snpIndex) {
+  // Preserve the existing window-anchor heuristic. This is not a designed
+  // primer, a 3′-end assessment, or a thermodynamic score.
+  const windowAnchorDistance = Math.abs(start + 18 - snpIndex);
   const changePenalty = changes.length * 11;
-  const distanceBonus = nearestThreePrimeDistance >= 2 && nearestThreePrimeDistance <= 10 ? 18 : 4;
-  return Math.max(42, 92 + distanceBonus - changePenalty - Math.min(20, nearestThreePrimeDistance));
+  const distanceBonus = windowAnchorDistance >= 2 && windowAnchorDistance <= 10 ? 18 : 4;
+  return Math.max(42, 92 + distanceBonus - changePenalty - Math.min(20, windowAnchorDistance));
 }
 
 function dedupeEngineered(results) {
@@ -3501,9 +3981,9 @@ function alleleFrequencyPercent(allele, snp = currentState?.snp) {
   return isValidFrequencyEntry(entry) ? Number(entry.percent) : -Infinity;
 }
 
-function compareByAlleleFrequency(left, right) {
-  const leftPercent = alleleFrequencyPercent(left.allele);
-  const rightPercent = alleleFrequencyPercent(right.allele);
+function compareByAlleleFrequency(left, right, snp) {
+  const leftPercent = alleleFrequencyPercent(left.allele, snp);
+  const rightPercent = alleleFrequencyPercent(right.allele, snp);
   const leftMissing = !Number.isFinite(leftPercent);
   const rightMissing = !Number.isFinite(rightPercent);
   if (leftMissing !== rightMissing) {
@@ -3515,7 +3995,7 @@ function compareByAlleleFrequency(left, right) {
   return String(left.allele || "").localeCompare(String(right.allele || ""));
 }
 
-function groupNaturalResults(results) {
+function groupNaturalResults(results, snp = currentState?.snp) {
   const byEnzyme = new Map();
   results.forEach((result) => {
     const key = JSON.stringify([result.enzyme, result.motif]);
@@ -3529,6 +4009,7 @@ function groupNaturalResults(results) {
     // profiles agree. Recognition alone does not imply the same cut position.
     const signature = JSON.stringify([
       canonicalMotif(enzymeResults[0].motif),
+      enzymeResults[0].catalogCaution || "",
       enzymeResults.map((result) => [
         result.allele,
         result.motifPosition,
@@ -3544,21 +4025,21 @@ function groupNaturalResults(results) {
         representative: enzymeResults[0],
         results: enzymeResults,
         enzymeNames: [],
-        supplierCodes: new Set(),
+        supplierCodes: [],
+        suppliers: [],
         commercial: false,
       });
     }
     const group = groups.get(signature);
     const enzyme = enzymeResults[0];
     if (!group.enzymeNames.includes(enzyme.enzyme)) group.enzymeNames.push(enzyme.enzyme);
-    enzyme.supplierCodes?.forEach((code) => group.supplierCodes.add(code));
+    mergeCatalogSuppliers(group, enzyme);
     group.commercial ||= enzyme.commercial;
   });
 
   return [...groups.values()].map((group) => {
-    group.results.sort(compareByAlleleFrequency);
+    group.results.sort((left, right) => compareByAlleleFrequency(left, right, snp));
     group.representative = group.results[0] || group.representative;
-    group.supplierCodes = [...group.supplierCodes];
     return group;
   });
 }
@@ -3610,7 +4091,7 @@ function naturalGroupMatchHtml(group) {
 
 function chooseFeaturedDesign(state) {
   if (!state) return null;
-  const natural = (state.natural || []).filter((hit) => hit.commercial);
+  const natural = (state.natural || []).filter(isPrimaryCandidate);
   const extraCutsByEnzyme = new Map();
   const keyFor = (hit) => `${hit.enzyme}\u0000${hit.motif}`;
   natural.forEach((hit) => extraCutsByEnzyme.set(keyFor(hit),
@@ -3644,7 +4125,7 @@ function renderFeaturedCandidate(state) {
   container.innerHTML = `<div class="candidate-head"><div><p class="eyebrow">${t("featuredTitle")}</p>
     <h2 class="candidate-enzyme">${enzymeNamesHtml(enzymeNames)}</h2></div><span class="tag candidate-motif">${escapeHtml(design.motif)}</span></div>
     <p class="candidate-basis">${t(design.type === "natural" ? "featuredNaturalBasis" : "featuredEngineeredBasis")}</p>
-    <dl class="candidate-details"><div><dt>${t("featuredSuppliers")}</dt><dd>${escapeHtml(design.supplierCodes?.join(" / ") || "—")}</dd></div>
+    <dl class="candidate-details"><div><dt>${t("featuredSuppliers")}</dt><dd>${escapeHtml(supplierListText(design) || "—")}</dd></div>
     <div><dt>${t("featuredFragments")}</dt><dd class="candidate-fragments">${fragments}</dd></div></dl>
     ${design.extraCutCount ? `<p class="candidate-warning">${t("featuredAdditionalCuts", { count: design.extraCutCount })}</p>` : ""}
     <p class="simulation-note">${t("featuredCaution")}</p><div class="candidate-actions"><button class="secondary-action" type="button" data-preview-candidate>${t("showVirtualGel")}</button></div>`;
@@ -3655,7 +4136,11 @@ function enzymeNamesHtml(names) {
 }
 
 function naturalGroupDetailHtml(group) {
-  return `<div class="allele-detail-stack">${group.results
+  const caution = group.representative.catalogCaution;
+  const dependent = caution === "modificationDependent";
+  return `<p class="catalog-detail"><strong>${t("featuredSuppliers")}:</strong> ${escapeHtml(supplierListText(group) || "—")}
+    ${caution ? `<span class="warning-chip">${t(caution)}</span>` : ""}</p>
+    <div class="allele-detail-stack">${group.results
     .map(
       (result) => `<section class="allele-detail-card ${[result.warningClass, result.cutPaletteClass].filter(Boolean).join(" ")}">
         <div class="allele-detail-title">
@@ -3663,11 +4148,11 @@ function naturalGroupDetailHtml(group) {
           <strong>${escapeHtml(group.enzymeNames.join(" / "))} ${escapeHtml(result.motif)}</strong>
         </div>
         <div class="detail-grid">
-          <span><strong>${t("type")}</strong>${escapeHtml(resultTypeText(result.type))}${result.nonSnpCuts?.length ? `<span class="warning-chip">${t("extraCut")}</span>` : ""}</span>
+          <span><strong>${t("type")}</strong>${escapeHtml(dependent ? t("modificationDependent") : resultTypeText(result.type))}${result.warningClass ? `<span class="warning-chip">${t("extraCut")}</span>` : ""}</span>
           <span><strong>${t("position")}</strong>${escapeHtml(result.position)}</span>
-          <span><strong>${t("windowFragments")}</strong>${escapeHtml(result.fragments.join(" bp / "))} bp</span>
+          ${dependent ? "" : `<span><strong>${t("windowFragments")}</strong>${escapeHtml(result.fragments.join(" bp / "))} bp</span>`}
         </div>
-        ${naturalCutSequenceMap(result, currentState?.snp)}
+        ${dependent ? "" : naturalCutSequenceMap(result, currentState?.snp)}
       </section>`,
     )
     .join("")}</div>`;
@@ -3675,12 +4160,26 @@ function naturalGroupDetailHtml(group) {
 
 function renderNatural(results) {
   const body = document.querySelector("#naturalResults");
-  if (!results.length) {
-    body.innerHTML = `<tr><td class="empty-row" colspan="7">${t("noNatural")}</td></tr>`;
+  const allGroups = groupNaturalResults(results);
+  const groups = showAllNaturalCandidates ? allGroups : allGroups.filter((group) => isPrimaryCandidate(group.representative));
+  const filters = document.querySelector("#naturalFilters");
+  const toggle = document.querySelector("#showAllNatural");
+  if (filters) filters.hidden = !results.length;
+  if (toggle) {
+    toggle.textContent = t(showAllNaturalCandidates ? "showPrimaryNatural" : "showAllNatural");
+    toggle.setAttribute("aria-pressed", String(showAllNaturalCandidates));
+    toggle.disabled = groups.length === allGroups.length && !showAllNaturalCandidates;
+  }
+  setText("#naturalCount", t("naturalCount", { visible: groups.length, total: allGroups.length }));
+  const legend = document.querySelector("#naturalCutLegend");
+  if (legend) legend.hidden = !groups.some((group) => group.results.some((hit) => hit.warningClass));
+  const scope = document.querySelector("#naturalScopeNote");
+  if (scope) scope.hidden = !showAllNaturalCandidates || !groups.some((group) => group.representative.catalogCaution);
+  if (!groups.length) {
+    body.innerHTML = `<tr><td class="empty-row" colspan="7">${t(results.length ? "noPrimaryNatural" : "noNatural")}</td></tr>`;
     return;
   }
 
-  const groups = groupNaturalResults(results);
   body.innerHTML = groups
     .map(
       (group, index) => {
@@ -3689,19 +4188,17 @@ function renderNatural(results) {
         const title = naturalGroupTitle(group);
         const detailId = `natural-detail-${index}`;
         return `<tr class="natural-group-row ${rowClass}" title="${escapeHtml(title)}" data-detail-id="${detailId}">
-        <td><strong class="enzyme-group-name">${enzymeNamesHtml(group.enzymeNames)}</strong></td>
-        <td>${escapeHtml(result.motif)}</td>
-        <td>${groupedIsomerBadge(result, group.enzymeNames)}</td>
-        <td>${naturalGroupAllelesHtml(group)}</td>
-        <td>${supplierBadge({ ...result, commercial: group.commercial, supplierCodes: group.supplierCodes })}</td>
-        <td title="${escapeHtml(title)}">${naturalGroupMatchHtml(group)}</td>
-        <td><button class="detail-toggle" type="button" data-detail-id="${detailId}" aria-expanded="false">${t("open")}</button></td>
+        <td class="result-enzyme"><strong class="enzyme-group-name">${enzymeNamesHtml(group.enzymeNames)}</strong>
+          ${group.results.some((hit) => hit.warningClass) ? `<span class="warning-chip inline-cut-warning">${t("extraCut")}</span>` : ""}</td>
+        <td class="result-motif">${escapeHtml(result.motif)}</td>
+        <td class="result-extra">${groupedIsomerBadge(result, group.enzymeNames)}</td>
+        <td class="result-allele">${naturalGroupAllelesHtml(group)}</td>
+        <td class="result-supply">${supplierBadge(group)}</td>
+        <td class="result-extra" title="${escapeHtml(title)}">${naturalGroupMatchHtml(group)}</td>
+        <td class="result-open"><button class="detail-toggle" type="button" data-detail-id="${detailId}" aria-controls="${detailId}" aria-label="${escapeHtml(t("candidateDetails", { enzyme: group.enzymeNames.join(" / ") }))}" aria-expanded="false">${t("open")}</button></td>
       </tr>
-      <tr class="detail-row ${rowClass}" id="${detailId}" hidden>
-        <td colspan="7">
-          ${naturalGroupDetailHtml(group)}
-          <button class="detail-toggle natural-gel-button" type="button" data-natural-index="${index}">${t("showVirtualGel")}</button>
-        </td>
+      <tr class="detail-row ${rowClass}" id="${detailId}" data-group-index="${index}" hidden>
+        <td colspan="7"></td>
       </tr>`;
       },
     )
@@ -3715,6 +4212,19 @@ function renderNatural(results) {
       return;
     }
     const isOpening = detailRow.hidden;
+    if (isOpening && detailRow.dataset.rendered !== "true") {
+      const group = groups[Number(detailRow.dataset.groupIndex)];
+      const canSimulate = group.representative.catalogCaution !== "modificationDependent";
+      detailRow.cells[0].innerHTML = naturalGroupDetailHtml(group) + (canSimulate
+        ? `<button class="detail-toggle natural-gel-button" type="button">${t("showVirtualGel")}</button>` : "");
+      detailRow.querySelector(".natural-gel-button")?.addEventListener("click", () => {
+        if (!currentState) return;
+        selectedDesign = { ...group.representative, type: "natural", id: `natural-gel-${detailId}` };
+        drawGel(currentState);
+        document.querySelector("[data-tab='gel']")?.click();
+      });
+      detailRow.dataset.rendered = "true";
+    }
     detailRow.hidden = !isOpening;
     const toggleButton = button || body.querySelector(`.detail-toggle[data-detail-id="${detailId}"]`);
     if (toggleButton) {
@@ -3728,27 +4238,17 @@ function renderNatural(results) {
   });
 
   body.querySelectorAll(".detail-toggle").forEach((button) => {
-    if (button.classList.contains("natural-gel-button")) return;
     button.addEventListener("click", (event) => {
       event.stopPropagation();
       toggleDetail(button.dataset.detailId, button);
-    });
-  });
-  body.querySelectorAll(".natural-gel-button").forEach((button) => {
-    button.addEventListener("click", (event) => {
-      event.stopPropagation();
-      const group = groups[Number(button.dataset.naturalIndex)];
-      if (!group || !currentState) return;
-      selectedDesign = { ...group.representative, type: "natural", id: `natural-gel-${button.dataset.naturalIndex}` };
-      drawGel(currentState);
-      document.querySelector("[data-tab='gel']")?.click();
     });
   });
 }
 
 function renderEngineered(results) {
   renderDesignGroup("#oneBaseDesignResults", results.filter((result) => result.changeCount === 1), t("noOneBase"));
-  renderDesignGroup("#twoBaseDesignResults", results.filter((result) => result.changeCount === 2), t("noTwoBase"));
+  renderDesignGroup("#twoBaseDesignResults", results.filter((result) => result.changeCount === 2),
+    t(currentState?.maxChanges === 1 ? "twoBaseDisabled" : "noTwoBase"));
 }
 
 function labelResultCells(body) {
@@ -3761,9 +4261,10 @@ function labelResultCells(body) {
 }
 
 function enzymeForDesign(design) {
-  return enzymes.find(
+  const catalog = currentState?.activeEnzymes || enzymes;
+  return catalog.find(
     (candidate) => candidate.name === design.enzyme && [design.enzymeMotif, design.motif].includes(candidate.motif),
-  ) || enzymes.find((candidate) => candidate.name === design.enzyme);
+  ) || catalog.find((candidate) => candidate.name === design.enzyme);
 }
 
 function engineeredCutSequenceMap(design, snp) {
@@ -3840,7 +4341,7 @@ function scoreValue(result) {
 
 function designLocusText(result) {
   if (result.type === "engineered") {
-    return t(result.changes?.some((change) => change.index <= 2) ? "primerNear3" : "primerInternal");
+    return String(result.locus ?? "—");
   }
   return result.locusText || "";
 }
@@ -3858,22 +4359,19 @@ function renderDesignGroup(selector, results, emptyMessage) {
         const detailId = `${selector.replace(/[^a-z0-9]/gi, "")}-detail-${index}`;
         const rowClass = [result.isomerClass || "", result.cutPaletteClass || ""].filter(Boolean).join(" ");
         return `<tr class="design-row ${escapeHtml(rowClass)}" data-design-id="${escapeHtml(result.id)}" data-detail-id="${escapeHtml(detailId)}">
-        <td><strong class="enzyme-group-name">${enzymeNamesHtml(result.enzymeNames || [result.enzyme])}</strong></td>
-        <td>${groupedIsomerBadge(result, result.enzymeNames || [result.enzyme])}</td>
-        <td><span class="tag">${escapeHtml(result.allele)}</span></td>
-        <td>${escapeHtml(result.changeCount)} ${escapeHtml(t("baseUnit"))}</td>
-        <td>${escapeHtml(result.changeText)}</td>
-        <td>${escapeHtml(designLocusText(result))}</td>
-        <td>${escapeHtml(result.scoreText)}</td>
-        <td>${supplierBadge(result)}</td>
-        <td>${escapeHtml(result.motif)}</td>
-        <td><button class="detail-toggle design-detail-toggle" type="button" data-detail-id="${escapeHtml(detailId)}" aria-expanded="false">${t("open")}</button></td>
+        <td class="result-enzyme"><strong class="enzyme-group-name">${enzymeNamesHtml(result.enzymeNames || [result.enzyme])}</strong></td>
+        <td class="result-extra">${groupedIsomerBadge(result, result.enzymeNames || [result.enzyme])}</td>
+        <td class="result-allele"><span class="tag">${escapeHtml(result.allele)}</span></td>
+        <td class="result-extra">${escapeHtml(result.changeCount)} ${escapeHtml(t("baseUnit"))}</td>
+        <td class="result-extra">${escapeHtml(result.changeText)}</td>
+        <td class="result-extra">${escapeHtml(designLocusText(result))}</td>
+        <td class="result-extra">${escapeHtml(result.scoreText)}</td>
+        <td class="result-supply">${supplierBadge(result)}</td>
+        <td class="result-motif">${escapeHtml(result.motif)}</td>
+        <td class="result-open"><button class="detail-toggle design-detail-toggle" type="button" aria-controls="${detailId}" aria-label="${escapeHtml(t("candidateDetails", { enzyme: groupedEnzymeLabel(result) }))}" aria-expanded="false">${t("open")}</button></td>
       </tr>
       <tr class="detail-row engineered-detail-row ${escapeHtml(rowClass)}" id="${escapeHtml(detailId)}" hidden>
-        <td colspan="10">
-          ${engineeredCutSequenceMap(result, currentState?.snp)}
-          <button class="detail-toggle gel-detail-button" type="button" data-design-id="${escapeHtml(result.id)}">${t("showVirtualGel")}</button>
-        </td>
+        <td colspan="10"></td>
       </tr>`;
       },
     )
@@ -3888,12 +4386,28 @@ function renderDesignGroup(selector, results, emptyMessage) {
     drawGel(currentState);
   };
 
-  const toggleDetail = (row) => {
+  const toggleDetail = (row, design) => {
     const detailRow = document.getElementById(row.dataset.detailId);
     if (!detailRow) {
       return;
     }
-    detailRow.hidden = !detailRow.hidden;
+    const isOpening = detailRow.hidden;
+    if (isOpening && detailRow.dataset.rendered !== "true") {
+      detailRow.cells[0].innerHTML = `<div class="detail-grid">
+        <span><strong>${t("thChange")}</strong>${escapeHtml(design.changeText)}</span>
+        <span><strong>${t("thLocus")}</strong>${escapeHtml(designLocusText(design))}</span>
+        <span><strong>${t("thDesignScore")}</strong>${escapeHtml(design.scoreText)}</span>
+        <span><strong>${t("featuredSuppliers")}</strong>${escapeHtml(supplierListText(design) || "—")}</span>
+      </div>
+      ${engineeredCutSequenceMap(design, currentState?.snp)}
+      <button class="detail-toggle gel-detail-button" type="button">${t("showVirtualGel")}</button>`;
+      detailRow.querySelector(".gel-detail-button")?.addEventListener("click", () => {
+        selectDesign(design, row);
+        document.querySelector("[data-tab='gel']")?.click();
+      });
+      detailRow.dataset.rendered = "true";
+    }
+    detailRow.hidden = !isOpening;
     const button = row.querySelector(".design-detail-toggle");
     if (button) {
       button.textContent = detailRow.hidden ? t("open") : t("close");
@@ -3906,28 +4420,17 @@ function renderDesignGroup(selector, results, emptyMessage) {
       const design = currentState?.prioritized.find((item) => item.id === row.dataset.designId);
       if (design) {
         selectDesign(design, row);
-        toggleDetail(row);
+        toggleDetail(row, design);
       }
     });
   });
 
-  body.querySelectorAll(".gel-detail-button").forEach((button) => {
-    button.addEventListener("click", (event) => {
-      event.stopPropagation();
-      const design = currentState?.prioritized.find((item) => item.id === button.dataset.designId);
-      const row = body.querySelector(`.design-row[data-design-id="${CSS.escape(button.dataset.designId)}"]`);
-      if (design) {
-        selectDesign(design, row);
-        document.querySelector("[data-tab='gel']").click();
-      }
-    });
-  });
   body.querySelectorAll(".design-detail-toggle").forEach((button) => {
     button.addEventListener("click", (event) => {
       event.stopPropagation();
       const row = button.closest(".design-row");
       const design = currentState?.prioritized.find((item) => item.id === row?.dataset.designId);
-      if (design) { selectDesign(design, row); toggleDetail(row); }
+      if (design) { selectDesign(design, row); toggleDetail(row, design); }
     });
   });
 }
@@ -3940,11 +4443,28 @@ function supplierText(enzyme) {
   return t(codes.length === 1 ? "supplierCountOne" : "supplierCountOther", { count: codes.length });
 }
 
+function supplierEntries(enzyme) {
+  return (enzyme.supplierCodes || []).map((code, index) => [code, enzyme.suppliers?.[index] || code]);
+}
+
+function mergeCatalogSuppliers(group, enzyme) {
+  const entries = new Map(supplierEntries(group));
+  for (const [code, name] of supplierEntries(enzyme)) {
+    if (!entries.has(code) || entries.get(code) === code) entries.set(code, name);
+  }
+  group.supplierCodes = [...entries.keys()];
+  group.suppliers = [...entries.values()];
+}
+
+function supplierListText(enzyme) {
+  return [...new Set(supplierEntries(enzyme).map(([, name]) => name))].join(" / ");
+}
+
 function supplierBadge(result) {
   const className = result.commercial ? "supplier-badge commercial" : "supplier-badge research";
   const label = result.commercial ? t("commercial") : t("research");
   const detail = result.supplierCodes ? supplierText(result) : result.supplierText;
-  return `<span class="${escapeHtml(className)}">${escapeHtml(label)}</span><span class="supplier-detail">${escapeHtml(detail)}</span>`;
+  return `<span class="${escapeHtml(className)}" title="${escapeHtml(supplierListText(result) || detail)}">${escapeHtml(label)}</span><span class="supplier-detail">${escapeHtml(detail)}</span>`;
 }
 
 function drawGel(state) {
@@ -4061,9 +4581,10 @@ function buildGelLanes(state, design = null) {
 }
 
 function bandsForSelectedDesign(snp, allele, design, sequenceLength, state = null) {
-  const enzyme = enzymes.find(
+  const catalog = state?.activeEnzymes || enzymes;
+  const enzyme = catalog.find(
     (candidate) => candidate.name === design.enzyme && [design.enzymeMotif, design.motif].includes(candidate.motif),
-  ) || enzymes.find((candidate) => candidate.name === design.enzyme);
+  ) || catalog.find((candidate) => candidate.name === design.enzyme);
   if (design.type === "natural") {
     const hit = state?.natural?.find((item) => item.enzyme === design.enzyme && item.allele === allele
       && (!design.motif || item.motif === design.motif));
@@ -4159,11 +4680,7 @@ function initializeFromUrl() {
   if (rs) {
     const normalizedInput = normalizeSnpInput(rs.slice(0, MAX_SNP_INPUT_LENGTH));
     snpInput.value = normalizedInput;
-    if (normalizedInput !== rs && rs.length <= MAX_SNP_INPUT_LENGTH) {
-      const url = new URL(window.location.href);
-      url.searchParams.set("rs", normalizedInput);
-      window.history.replaceState({}, "", url);
-    }
+    setVariantInLocation(normalizedInput);
     if (rs.length > MAX_SNP_INPUT_LENGTH) {
       setStatus(t("urlTrimmed", { count: MAX_SNP_INPUT_LENGTH }));
     }
@@ -4179,6 +4696,7 @@ function initializeFromUrl() {
 
 applyLanguage();
 window.setTimeout(() => refreshEnzymeCatalogInBackground(), 350);
+window.setTimeout(() => { void loadSiteData(); }, 500);
 initializeFromUrl();
 document.fonts?.ready.then(() => { if (currentState) drawGel(currentState); });
 

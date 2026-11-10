@@ -134,7 +134,7 @@ app.setAboutPanelOptions({
   applicationVersion: app.getVersion(),
   copyright: "© 2026 Mustafa Yildiz. YıldızLab.",
   authors: ["Mustafa Yildiz"],
-  website: "mailto:myildiz@live.com",
+  website: "https://trakcut.onrender.com/",
 });
 
 app.whenReady().then(createWindow).catch((error) => {

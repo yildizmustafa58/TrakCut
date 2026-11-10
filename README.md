@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="./trackcut-logo.png" width="420" alt="TrakCut logo">
+  <img src="./assets/favicon.svg" width="72" alt="TrakCut DNA mark">
 </p>
 
 <h1 align="center">TrakCut</h1>
 
 <p align="center">
-  <strong>Silent Mutation Scanning & SNP-RFLP</strong><br>
-  Allele-specific restriction enzyme selection, indel-aware digest simulation, and mismatch cut-site design.
+  <strong>Restriction-site screening for SNP and indel PCR-RFLP</strong><br>
+  Allele-specific restriction sites, simulated base changes and sequence-window fragment profiles.
 </p>
 
 <p align="center">
@@ -18,7 +18,7 @@
 
 ## What TrakCut Does
 
-TrakCut is a PCR-RFLP design platform for SNP and indel analysis. It accepts an rsID (`rs243865`), the numeric part alone (`243865`, automatically converted to `rs243865` when analyzed), or a custom allele notation such as:
+TrakCut screens SNPs and indels for restriction sites. It does not design PCR primers or scan for silent mutations. It accepts an rsID (`rs243865`), the numeric part alone (`243865`, automatically converted to `rs243865` when analyzed), or a custom allele notation such as:
 
 ```text
 ACCCCGGGGTCCCTTCGAGCCCAGC[C/G]TCGGGGCGAGCCAAGGGGTGTCCTT
@@ -29,8 +29,8 @@ The application prioritizes:
 
 1. Natural allele-discriminating restriction sites.
 2. Indel-aware natural digestion, including inserted and deleted alleles.
-3. Commercial 1-base mismatch designs.
-4. Commercial 2-base mismatch designs when the user enables deeper scanning.
+3. Commercial candidates for simulated 1-base changes.
+4. Commercial candidates for simulated 2-base changes when deeper scanning is enabled.
 5. Virtual gel fragment profiles for the selected enzyme/allele design.
 
 Restriction motifs are checked on both DNA strands, which is important because not every restriction enzyme recognition pattern is palindromic.
@@ -40,13 +40,14 @@ Restriction motifs are checked on both DNA strands, which is important because n
 - rsID lookup with NCBI/Ensembl-backed context.
 - Reference and alternate allele handling, including rare multi-allelic cases.
 - SNP, insertion, deletion, and mixed indel notation support.
-- Commercial enzyme prioritization and isoschizomer grouping.
+- Commercial catalog candidates by default, with isoschizomer grouping and an opt-in exploratory list.
 - Extra cut warning inside the analyzed local sequence.
 - Turkish and English interface support.
 - New or failed queries clear previous results; missing variants and temporary provider outages have distinct messages.
 - Region annotations and enzyme warnings are translated when switching language; Turkish frequencies use local percent notation.
-- Responsive language controls and labeled mobile result cards keep details accessible on smaller screens.
-- Self-hosted Roboto/Roboto Mono fonts (including Turkish glyphs), a lightweight WebP logo, and a local sharing preview; no external font requests.
+- Compact mobile results with on-demand details, large touch targets, and scroll-to-results after a submitted analysis.
+- Self-hosted Roboto/Roboto Mono fonts, a local DNA mark and social preview, and a system-preference dark theme.
+- Candidate CSV, rsID-only share links, a sequential batch of up to 10 unique rsIDs, and catalog/version information in the footer.
 - A transparent featured computational candidate and matching single-enzyme gel profiles with a product-scaled ladder, separated labels, and PNG export.
 - Accessible error/retry states, real analysis stages, loading skeletons, reduced-motion support, and print layouts.
 - Desktop build with YıldızLab publisher metadata and TrakCut desktop icon.
@@ -55,6 +56,12 @@ Restriction motifs are checked on both DNA strands, which is important because n
 ## Local Web Run
 
 The featured candidate is a computational sorting aid, not an experimentally validated recommendation. Gel bands describe digestion of the supplied local sequence window, not a validated PCR amplicon. Migration and glow are schematic: gel resolution and small-fragment visibility are not modeled. All allele lanes use the same selected enzyme and mismatch design. Equal-sized fragments co-migrate and are marked with a multiplicity label in the exported PNG.
+
+The default commercial filter also excludes motifs of one or two bases and a conservative list of known modification-dependent enzymes (for example [DpnI](https://www.neb.com/en/faqs/what-s-the-difference-between-dpni-dpnii-mboi-and-sau3ai), [MspJI/FspEI/LpnPI](https://www.neb.com/en-us/products/restriction-endonucleases/hf-nicking-master-mix-time-saver-other/restriction-enzymes-for-epigenetic-analysis-epimark-validated), and [SgeI](https://www.thermofisher.com/order/catalog/product/es/en/ER2211)). This is not a comprehensive methylation screen. The exploratory view keeps those natural motif matches visible on request but does not produce a predicted digest for known modification-dependent enzymes. Catalog supplier names do not guarantee current stock or validate chemistry. The mismatch score is a heuristic for ordering candidate site changes, not a primer-quality or thermodynamic score.
+
+The single-analysis CSV respects the active natural filter and scan depth and expands natural groups by allele and motif position. It includes the assembly (when known), scan settings, source, and catalog date without exporting a user's raw custom sequence. Share links contain only a public rsID. Batch rows identify offline fallback and failed queries separately; the batch stops rather than sending remaining IDs after a reported provider rate limit.
+
+The footer lists the running TrakCut version, the REBASE snapshot/refresh date when known, and the data release(s) [reported by Ensembl](https://rest.ensembl.org/documentation/info/data). The reported Ensembl release is not proof that an older cached record was generated by that release.
 
 Roboto and Roboto Mono are distributed under their separate SIL Open Font License files in `assets/fonts/`. Sources, subsets and file hashes are recorded in `assets/fonts/manifest.json`. The logo and software copyright remain separate from these third-party font licenses.
 
@@ -81,6 +88,9 @@ npm run dist
 Windows packaging is configured to fail rather than emit an unsigned installer. Keep the `.pfx` outside the repository, then provide `WIN_CSC_LINK` and `WIN_CSC_KEY_PASSWORD` as environment variables before running the build. Do not commit the certificate or its password. The installer is signed only when a valid code-signing certificate is available. Azure Trusted Signing also requires an Azure signing account/profile and its authentication secrets; those account-specific values must be configured separately and must not be committed.
 
 GitHub Actions runs `npm test` for each push and pull request. Dependabot checks npm dependencies and GitHub Actions weekly.
+The CI actions are pinned to verified commit SHAs; checkout credentials are not persisted. The keep-alive workflow has no repository token permissions.
+
+Electron 42.11.16 addresses [GHSA-jr5w-w6x2-84p9](https://github.com/electron/electron/security/advisories/GHSA-jr5w-w6x2-84p9) without changing major version. The 42 line is [past support](https://releases.electronjs.org/schedule); qualify a supported Electron line and run desktop/signed-install tests before a new public installer release. Review development advisories separately from `npm audit --omit=dev`, which covers the web server's production npm dependencies, not the packaged Electron runtime.
 
 The Windows installer is written to:
 
@@ -113,6 +123,10 @@ Build command: npm ci --omit=dev
 Start command: npm start
 ```
 
+The server holds successful NCBI/Ensembl variant and validated sequence data in bounded, in-memory caches for up to 24 hours. Entries can be evicted earlier, and restarts clear caches and rate limits. Temporary provider HTTP 502/503 replies receive at most one retry within the original request deadline; not-found, TLS, and throttled responses are not blindly retried. E-utilities starts are paced per process; configure the private `TRAKCUT_NCBI_EMAIL` environment variable with a maintained contact for [NCBI tool/email identification](https://www.ncbi.nlm.nih.gov/books/NBK25497/). It is not used as the public website contact.
+
+HTTP responses include `Cross-Origin-Opener-Policy: same-origin`. HSTS applies to the current host only. Consider `includeSubDomains` only after moving to a domain you control and verifying HTTPS coverage for its subdomains.
+
 Render configures `CF-Connecting-IP` for API throttling. The server accepts it only when a valid Cloudflare `CF-Ray` marker is also present; otherwise it falls back to the socket address. Render routes public web-service traffic through Cloudflare. Do not set this variable on a host that does not guarantee those edge headers. IPv6 limits are grouped by /64, and upstream requests are limited both globally and per client. Remote responses are capped at 8 MiB, cache memory is bounded, and Ensembl proxy queries are limited to human paths and regions of at most one million bases. Static gzip bodies are cached after first compression.
 
 The HTTP server accepts only `127.0.0.1:<listening-port>`, `localhost:<listening-port>`, and `trakcut.onrender.com` Host values. API failures return generic messages; diagnostic details are written to the server log.
@@ -125,13 +139,42 @@ If Render keeps showing an older build, use:
 Manual Deploy > Clear build cache & deploy
 ```
 
+### Health checks, cold starts, and external monitoring
+
+The `Render keep-alive` workflow runs every ten minutes (offset from the start of the hour) and can also be started with **Actions > Render keep-alive > Run workflow**. In **Settings > Secrets and variables > Actions > Variables**, set the repository variable `TRAKCUT_RENDER_URL` to `https://trakcut.onrender.com`. An unset variable skips the job; any other host is rejected before a request is sent. This public health check needs no token or password.
+
+The check uses a 30-second connection timeout, a 120-second timeout per attempt, up to six retries separated by 20 seconds, and a 300-second retry budget. This is not a guaranteed five-minute wait: fast failures can exhaust the retry count earlier, and an attempt started before the budget expires can finish afterwards (up to roughly 420 seconds in total). The job has an eight-minute hard limit. Persistent failures still fail the workflow; they are not hidden with `continue-on-error`. Both workflows use `ubuntu-24.04`; update that runner deliberately before it is retired.
+
+[GitHub scheduled workflows can be delayed or dropped](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule), so this workflow is a best-effort check, not an uptime guarantee. [Render Free web services sleep after 15 minutes without incoming traffic](https://render.com/docs/free); waking one can take about a minute. The health endpoint checks TrakCut's HTTP server only, not the availability of NCBI, Ensembl, REBASE, or a complete scientific analysis.
+
+For independent monitoring, create or update **one** HTTP monitor in your own account using these settings:
+
+```text
+Name: TrakCut health
+Type: HTTP(S)
+Request method: HEAD (UptimeRobot Free default)
+URL: https://trakcut.onrender.com/api/health
+Interval: 5 minutes
+Request timeout: 60 seconds
+Expected endpoint response: HTTP 200
+UptimeRobot Free success rule: default 2xx and 3xx statuses
+Authentication/custom headers: none
+TLS certificate validation: enabled (where configurable)
+```
+
+[UptimeRobot's Free plan currently offers five-minute HTTP checks](https://uptimerobot.com/pricing/) for hobby/non-profit projects; confirm that the current terms fit your use before signing up. In the Free monitor editor, selecting GET instead of the default HEAD method and customizing which status codes count as "Up" require a paid plan. Leave those defaults in place: TrakCut supports HEAD on `/api/health` and should return HTTP 200 with no response body. The monitor's broader default success rule is not a strict HTTP-200 assertion. A successful HEAD check confirms HTTP reachability only; it does not inspect the JSON `ok`/`version` fields or validate external data providers or scientific results.
+
+Its monitor timeout can be shorter than a Render cold start, so an initial timeout does not necessarily mean the application has crashed. Review the next check and Render's logs before diagnosing a persistent outage. Account creation and monitor activation are separate steps: adding these instructions does not create a monitor.
+
+[cron-job.org is another free option](https://cron-job.org/en/faq/), but its 30-second request limit can also flag a cold start, and its FAQ says it does not verify HTTPS certificates. Do not use its successful response as evidence of verified TLS health. Neither external checking nor GitHub cron guarantees continuous availability. For a service without Free-plan idle spin-down, explicitly choose paid **web-service compute** in Render; this repository does not change billing or the Free plan in `render.yaml`.
+
 ## Windows Pilot (24/7 Local Test)
 
 For a separate, always-on Windows PC, use the packaged web service rather than keeping the Electron desktop window open. See [pilot installation and update instructions](deploy/windows-pilot/README.md). The installer starts the local server at Windows startup and records health and upstream data-source checks. It listens on `127.0.0.1` by default; publishing it through a university domain additionally requires an IT-managed reverse proxy, HTTPS, and access policy.
 
 ## Updating REBASE Enzyme Data
 
-In the interface, use the refresh icon beside the enzyme set selector. TrakCut only contacts REBASE over HTTPS; if a verified connection is unavailable, it keeps using the bundled enzyme snapshot. The legacy browser and server caches from earlier HTTP-based versions are intentionally ignored. Refresh attempts are shared and limited to one per ten minutes.
+In the interface, use the refresh icon beside the enzyme set selector. Catalog GET/HEAD requests only read the current or bundled snapshot; they do not trigger downloads. Manual refresh uses `POST /api/rebase/refresh` with `X-TrakCut-Refresh: 1` and rejects cross-origin browser requests. This is a browser request guard, not authentication. Attempts are shared across client addresses within one server process, including failed attempts, with a ten-minute cooldown and a `Retry-After` header. REBASE connections use HTTPS; a failed refresh retains the available snapshot.
 
 ## Desktop Update Manifest
 
@@ -177,4 +220,5 @@ Mustafa Yildiz
 YıldızLab  
 Trakya University, Faculty of Medicine, Department of Biophysics  
 22030 AD Merkez/Edirne, Turkiye  
-myildiz@live.com
+
+To publish a contact, set `TRAKCUT_PUBLIC_CONTACT` in the hosting environment to an approved, maintained institutional address. Set `TRAKCUT_SECURITY_EXPIRES` to an actual UTC expiry in `YYYY-MM-DDTHH:MM:SSZ` format, no more than 365 days in the future, and renew it before expiry. With valid values the HTTPS host serves [RFC 9116](https://www.rfc-editor.org/rfc/rfc9116.html) `/.well-known/security.txt` with `Contact`, `Expires`, `Preferred-Languages`, and a production `Canonical` URL. The page does not publish a personal address by default; the security endpoint returns 404 until these settings are valid. Do not use an unmonitored placeholder address.

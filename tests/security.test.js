@@ -244,12 +244,25 @@ test("security controls reject plaintext upstreams and ignore legacy catalogs", 
   assert.equal(wrongRepositoryResponse.status, 400);
   delete process.env.TRAKCUT_UPDATE_MANIFEST_URL;
 
-  const refreshResponses = [];
-  for (let index = 0; index < 3; index += 1) {
-    refreshResponses.push(await fetch(`${service.url}/api/rebase/refresh`));
-  }
-  assert.deepEqual(refreshResponses.map((response) => response.status), [200, 200, 429]);
-  assert.ok(Number(refreshResponses[2].headers.get("retry-after")) > 0);
+  const refreshUrl = `${service.url}/api/rebase/refresh`;
+  const getRefresh = await fetch(refreshUrl);
+  assert.equal(getRefresh.status, 405);
+  assert.equal(getRefresh.headers.get("allow"), "POST");
+  assert.equal((await fetch(refreshUrl, { method: "POST" })).status, 403);
+  const sendRefresh = (address) => fetch(refreshUrl, {
+    method: "POST",
+    headers: {
+      "X-TrakCut-Refresh": "1", Origin: service.url, "Sec-Fetch-Site": "same-origin",
+      "CF-Ray": "230b030023ae2822-SJC", "CF-Connecting-IP": address,
+    },
+  });
+  const firstRefresh = await sendRefresh("198.51.100.1");
+  assert.equal(firstRefresh.status, 503, "insecure upstream is refused");
+  assert.equal((await firstRefresh.json()).reason, "unavailable");
+  const otherClientRefresh = await sendRefresh("198.51.100.2");
+  assert.equal(otherClientRefresh.status, 429, "the failed attempt starts the same shared cooldown");
+  assert.equal((await otherClientRefresh.json()).code, "REBASE_COOLDOWN");
+  assert.ok(Number(otherClientRefresh.headers.get("retry-after")) > 0);
 
   const oversizedEnsemblRegionResponse = await fetch(`${service.url}/api/ensembl/overlap/region/human/1:1-1000001?feature=gene`);
   assert.equal(oversizedEnsemblRegionResponse.status, 403);

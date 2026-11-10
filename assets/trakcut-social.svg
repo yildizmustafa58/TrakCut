@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <title>TrakCut — SNP and indel PCR-RFLP</title>
+  <desc>Restriction-site screening, simulated base changes and fragment profiles. For research use.</desc>
+  <defs>
+    <linearGradient id="dna" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#ef3b18"/>
+      <stop offset=".5" stop-color="#f08a00"/>
+      <stop offset="1" stop-color="#2e9d3a"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="#f3f7f5"/>
+  <rect width="1200" height="8" fill="#237a2e"/>
+  <rect x="112" y="123" width="976" height="384" rx="32" fill="#fff" stroke="#d9e2df" stroke-width="2"/>
+  <g transform="translate(166 222) scale(2.65)">
+    <rect width="64" height="64" rx="13" fill="#f3f7f5"/>
+    <g fill="none" stroke="url(#dna)" stroke-linecap="round">
+      <path stroke-width="5" d="M17 8c0 20 30 28 30 48M47 8c0 20-30 28-30 48"/>
+      <path stroke-width="3" d="M18 12h28M21 20h22M27 28h10M27 36h10M21 44h22M18 52h28"/>
+    </g>
+  </g>
+  <g font-family="Arial, Helvetica, sans-serif">
+    <text x="388" y="300" fill="#111d1b" font-size="90" font-weight="700">TrakCut</text>
+    <text x="392" y="357" fill="#237a2e" font-size="39" font-weight="700">SNP &amp; indel PCR-RFLP</text>
+    <text x="393" y="402" fill="#435653" font-size="25">Restriction-site screening and fragment simulation</text>
+    <text x="600" y="563" text-anchor="middle" fill="#435653" font-size="22">In silico · Research use</text>
+  </g>
+</svg>

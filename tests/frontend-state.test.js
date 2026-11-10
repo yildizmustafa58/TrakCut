@@ -72,6 +72,8 @@ function harness(extraFunctions = []) {
     selectedDesign: { id: "old-design" },
     analysisRequestId: 0,
     analysisStatus: { key: "ready", params: {}, tone: "" },
+    batchRunning: false,
+    showAllNaturalCandidates: false,
     submitCompletionTimer: undefined,
     submitButton: element(),
     submitButtonLabel: element(),
@@ -98,6 +100,10 @@ function harness(extraFunctions = []) {
     renderEngineered() {},
     drawGel() {},
     renderFeaturedCandidate() {},
+    renderSiteData() {},
+    renderResultActions() {},
+    setText(selector, text) { node(selector).textContent = text; },
+    catalogProvenance: (enzymeSet) => ({ enzymeSet }),
     enzymeSourceText: () => "test catalog",
   });
   const translationsStart = source.indexOf("const translations = {");
@@ -673,17 +679,17 @@ test("only temporary lookup failures offer retry and each error kind has accessi
   }
 });
 
-test("mismatch locus text and ten-column detail headers follow the active language", () => {
+test("mismatch locus is a real motif coordinate, and the score is explicitly heuristic", () => {
   const { context } = harness(["designLocusText", "designTableHeaders"]);
-  const design = { type: "engineered", changes: [{ index: 1, from: "C", to: "T" }], locusText: "frozen old text" };
+  const design = { type: "engineered", locus: 12, changes: [{ index: 1, from: "C", to: "T" }], locusText: "frozen old text" };
   const snapshot = JSON.stringify(design);
-  assert.equal(context.designLocusText(design), context.t("primerNear3"));
-  const tr = context.designLocusText(design);
+  assert.equal(context.designLocusText(design), "12");
   assert.equal(context.designTableHeaders().length, 10);
   assert.equal(context.designTableHeaders()[9], "Detay");
+  assert.equal(context.designTableHeaders()[6], "Sezgisel puan");
   context.currentLanguage = "en";
   assert.equal(context.designTableHeaders()[9], "Details");
-  assert.equal(context.designLocusText(design), context.t("primerNear3"));
-  assert.notEqual(context.designLocusText(design), tr);
+  assert.equal(context.designTableHeaders()[6], "Heuristic score");
+  assert.equal(context.designLocusText(design), "12");
   assert.equal(JSON.stringify(design), snapshot);
 });
