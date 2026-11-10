@@ -275,27 +275,18 @@ button:disabled {
 
 .brand-logo {
   display: block;
-  flex: 0 0 auto;
-  width: 64px;
-  height: 64px;
-  border-radius: 14px;
+  width: 100%;
+  height: auto;
+  /* Keep the original bridge and wordmark above the old tagline. */
+  aspect-ratio: 1004 / 590;
+  object-fit: cover;
+  object-position: top;
 }
 
 .brand-logo-link {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  width: fit-content;
-  max-width: 100%;
-  color: var(--ink);
+  display: block;
+  width: min(100%, 400px);
   text-decoration: none;
-}
-
-.brand-wordmark {
-  font-size: clamp(40px, 5vw, 64px);
-  font-weight: 700;
-  letter-spacing: -0.05em;
-  line-height: 1;
 }
 
 .sr-only {
@@ -536,7 +527,7 @@ button {
   display: grid;
   grid-template-rows: 36px 44px;
   align-content: start;
-  align-items: start;
+  align-items: center;
   min-width: 0;
   gap: 8px;
 }
@@ -642,7 +633,6 @@ button {
   justify-content: space-between;
   gap: 8px;
   min-height: 30px;
-  line-height: 1.2;
 }
 
 .enzyme-setting {
@@ -1973,17 +1963,6 @@ td:nth-child(9),
   .hero .brand-logo-link {
     grid-column: 1;
     grid-row: 1;
-    gap: 8px;
-  }
-
-  .hero .brand-logo {
-    width: 44px;
-    height: 44px;
-    border-radius: 10px;
-  }
-
-  .brand-wordmark {
-    font-size: clamp(28px, 9vw, 40px);
   }
 
   .hero .hero-subtitle,

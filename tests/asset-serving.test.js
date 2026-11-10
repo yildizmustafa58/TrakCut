@@ -75,7 +75,7 @@ test("self-hosted presentation assets are served correctly without weakening sou
     const html = response.body.toString("utf8");
     assert.doesNotMatch(html, /data:image\/[^;]+;base64,/i);
     assert.doesNotMatch(html, /fonts\.(?:googleapis|gstatic)\.com/i);
-    assert.match(html, /class="brand-logo" src="assets\/favicon\.svg"/);
+    assert.match(html, /class="brand-logo" src="assets\/trakcut-logo\.webp"/);
     assert.match(html, /href="assets\/favicon\.svg"/);
     assert.match(html, /property="og:image"\s+content="https:\/\/trakcut\.onrender\.com\/assets\/trakcut-social\.png\?v=\d+"/);
     assert.doesNotMatch(html, /silent mutation scanning|mismatch primer design|primer score|myildiz@live\.com/i);
