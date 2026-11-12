@@ -32,6 +32,8 @@ test("validation always serves the bundled catalog even when a refreshed cache e
   assert.equal(catalog.pinned, true);
   assert.equal(catalog.refreshedAt, bundled.savedAt);
   assert.equal(catalog.count, bundled.enzymes.length);
+  assert.equal(catalog.schemaVersion, 2);
+  assert.deepEqual(catalog.cleavageSource, bundled.cleavageSource);
   assert.equal(catalog.sha256, createHash("sha256").update(JSON.stringify(bundled.enzymes)).digest("hex"));
   assert.deepEqual(catalog.enzymes, bundled.enzymes);
 

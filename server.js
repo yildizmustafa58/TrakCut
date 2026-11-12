@@ -91,6 +91,8 @@ let lastEnzymeRefreshSuccessAt = 0;
 let enzymeCacheSource = "REBASE bundled snapshot";
 let enzymeCacheSavedAt = null;
 let enzymeCacheSha256 = null;
+let enzymeCacheCleavageSource = null;
+const REBASE_CATALOG_SCHEMA = 2;
 let desktopPlatform = "";
 const ncbiCache = new Map();
 const ncbiRawCache = new Map();
@@ -762,6 +764,8 @@ function serveRebaseEnzymes(request, response) {
       refreshedAt: enzymeCacheSavedAt,
       count: enzymeCache.length,
       sha256: enzymeCacheSha256,
+      schemaVersion: REBASE_CATALOG_SCHEMA,
+      cleavageSource: enzymeCacheCleavageSource,
       pinned: rebasePinned,
       enzymes: enzymeCache,
     }, rebasePinned ? "no-store" : "public, max-age=300");
@@ -787,11 +791,12 @@ async function refreshEnzymeCatalog() {
 
   lastEnzymeRefreshAttemptAt = now;
   enzymeRefreshPromise = fetchAndCacheEnzymes()
-    .then(({ enzymes, savedAt }) => {
+    .then(({ enzymes, savedAt, cleavageSource }) => {
       enzymeCache = enzymes;
       enzymeCacheSource = "REBASE HTTPS cache";
       enzymeCacheSavedAt = savedAt;
       enzymeCacheSha256 = hashEnzymeCatalog(enzymes);
+      enzymeCacheCleavageSource = cleavageSource;
       lastEnzymeRefreshSuccessAt = Date.now();
       return { updated: true, reason: "updated", enzymes, refreshedAt: enzymeCacheSavedAt };
     })
@@ -837,6 +842,8 @@ async function serveRebaseRefresh(request, response) {
     refreshedAt: refresh.refreshedAt || enzymeCacheSavedAt,
     count: enzymeCache?.length || refresh.enzymes?.length || 0,
     sha256: enzymeCacheSha256,
+    schemaVersion: REBASE_CATALOG_SCHEMA,
+    cleavageSource: enzymeCacheCleavageSource,
     pinned: false,
     enzymes: enzymeCache || refresh.enzymes || [],
   });
@@ -1029,12 +1036,23 @@ async function fetchAndCacheEnzymes() {
   const parsed = parseEmbossEnzymes(enzymeText, commercialByName, suppliersByCode);
   if (!parsed.length) throw new Error("REBASE boş bir katalog döndürdü");
   const savedAt = new Date().toISOString();
-  saveCachedEnzymes(parsed, rebaseUrl, savedAt);
-  return { enzymes: parsed, savedAt };
+  const release = /^#\s*REBASE version\s+(\d+)/m.exec(enzymeText)?.[1] || "";
+  const cleavageSource = { sourceUrl: rebaseUrl, release, retrievedAt: savedAt,
+    sha256: createHash("sha256").update(enzymeText).digest("hex") };
+  saveCachedEnzymes(parsed, rebaseUrl, savedAt, cleavageSource);
+  return { enzymes: parsed, savedAt, cleavageSource };
 }
 
 function hashEnzymeCatalog(enzymes) {
   return createHash("sha256").update(JSON.stringify(enzymes)).digest("hex");
+}
+
+function validEnzymeCoordinates(enzyme) {
+  if (enzyme?.cleavageAvailable === false) return Array.isArray(enzyme.cutPairs) && !enzyme.cutPairs.length;
+  return [2, 4].includes(enzyme?.cuts) && Array.isArray(enzyme.cutPairs) &&
+    enzyme.cutPairs.length === enzyme.cuts / 2 && enzyme.cutPairs.every((pair) =>
+      Array.isArray(pair) && pair.length === 2 && pair.every((cut) => Number.isSafeInteger(cut) && cut !== 0)) &&
+    enzyme.cutPairs[0][0] === enzyme.cut;
 }
 
 function loadCachedEnzymes() {
@@ -1050,10 +1068,12 @@ function loadCachedEnzymes() {
         continue;
       }
       const enzymes = Array.isArray(parsed) ? parsed : parsed?.enzymes;
-      if (Array.isArray(enzymes) && enzymes.length) {
+      if (parsed?.schemaVersion === REBASE_CATALOG_SCHEMA && Array.isArray(enzymes) && enzymes.length &&
+          enzymes.every(validEnzymeCoordinates)) {
         enzymeCacheSource = isRuntimeCache ? "REBASE HTTPS cache" : "REBASE bundled snapshot";
         enzymeCacheSavedAt = parsed.savedAt || null;
         enzymeCacheSha256 = hashEnzymeCatalog(enzymes);
+        enzymeCacheCleavageSource = parsed.cleavageSource || null;
         return enzymes;
       }
     } catch {
@@ -1063,7 +1083,7 @@ function loadCachedEnzymes() {
   return null;
 }
 
-function saveCachedEnzymes(enzymes, sourceUrl, savedAt) {
+function saveCachedEnzymes(enzymes, sourceUrl, savedAt, cleavageSource) {
   try {
     fs.mkdirSync(runtimeCacheDir, { recursive: true });
     fs.writeFileSync(
@@ -1073,6 +1093,8 @@ function saveCachedEnzymes(enzymes, sourceUrl, savedAt) {
         source: "REBASE",
         transport: "https",
         sourceUrl,
+        schemaVersion: REBASE_CATALOG_SCHEMA,
+        cleavageSource,
         count: enzymes.length,
         enzymes,
       }),
@@ -2117,15 +2139,20 @@ function parseEmbossEnzymes(text, commercialByName, suppliersByCode) {
     .map((line) => line.trim())
     .filter((line) => line && !line.startsWith("#"))
     .map((line) => line.split(/\s+/))
-    .filter((columns) => columns.length >= 6)
-    .map(([name, motif, , ncuts, , c1]) => {
+    .filter((columns) => columns.length >= 9)
+    .map(([name, motif, , ncuts, , c1, c2, c3, c4]) => {
       const supplierCodes = commercialByName.get(name) || [];
       const suppliers = supplierCodes.map((code) => suppliersByCode.get(code) || code);
+      const cuts = Number(ncuts);
+      const cutPairs = [[Number(c1), Number(c2)]];
+      if (cuts === 4) cutPairs.push([Number(c3), Number(c4)]);
       return {
         name,
         motif: motif.toUpperCase(),
-        cut: Number(c1) || 0,
-        cuts: Number(ncuts) || 0,
+        cut: Number(c1),
+        cuts,
+        cutPairs,
+        cleavageAvailable: true,
         set: "rebase",
         supplierCodes,
         suppliers,
@@ -2133,7 +2160,7 @@ function parseEmbossEnzymes(text, commercialByName, suppliersByCode) {
         priority: commercialPriority(supplierCodes),
       };
     })
-    .filter((enzyme) => enzyme.cuts > 0 && /^[ACGTRYSWKMBDHVN]+$/.test(enzyme.motif));
+    .filter((enzyme) => validEnzymeCoordinates(enzyme) && /^[ACGTRYSWKMBDHVN]+$/.test(enzyme.motif));
 }
 
 function parseType2CommercialAvailability(text) {

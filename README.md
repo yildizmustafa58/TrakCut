@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.3.0-0f766e">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.3.1-0f766e">
   <img alt="Node" src="https://img.shields.io/badge/node-%3E%3D24-2563eb">
   <img alt="Electron" src="https://img.shields.io/badge/desktop-Electron-7c3aed">
   <img alt="Publisher" src="https://img.shields.io/badge/publisher-Y%C4%B1ld%C4%B1zLab-f97316">
@@ -57,7 +57,11 @@ Restriction motifs are checked on both DNA strands, which is important because n
 
 The featured candidate is a computational sorting aid, not an experimentally validated recommendation. Gel bands describe digestion of the supplied local sequence window, not a validated PCR amplicon. Migration and glow are schematic: gel resolution and small-fragment visibility are not modeled. All allele lanes use the same selected enzyme and mismatch design. Equal-sized fragments co-migrate and are marked with a multiplicity label in the exported PNG.
 
-The default commercial filter also excludes motifs of one or two bases and a conservative list of known modification-dependent enzymes (for example [DpnI](https://www.neb.com/en/faqs/what-s-the-difference-between-dpni-dpnii-mboi-and-sau3ai), [MspJI/FspEI/LpnPI](https://www.neb.com/en-us/products/restriction-endonucleases/hf-nicking-master-mix-time-saver-other/restriction-enzymes-for-epigenetic-analysis-epimark-validated), and [SgeI](https://www.thermofisher.com/order/catalog/product/es/en/ER2211)). This is not a comprehensive methylation screen. The exploratory view keeps those natural motif matches visible on request but does not produce a predicted digest for known modification-dependent enzymes. Catalog supplier names do not guarantee current stock or validate chemistry. The mismatch score is a heuristic for ordering candidate site changes, not a primer-quality or thermodynamic score.
+REBASE/EMBOSS coordinates describe cuts on both strands. For a reverse-oriented recognition site, strand coordinates are swapped and reflected; enzymes with four cuts contribute both cut pairs. Fragment lengths are measured along the displayed top strand. At staggered ends the number of paired base pairs can differ from that strand's nucleotide length, and the simulated band is not an experimental sizing prediction. A break is included only when both strand cuts fall inside the supplied sequence window. See the [EMBOSS format definition](https://emboss.bioinformatics.nl/cgi-bin/emboss/help/rebaseextract) and the [NEB BsaXI description](https://www.neb.com/en/products/r0609-bsaxi).
+
+The 722-record bundled catalog keeps the supplier snapshot saved on 2026-09-30. Its cleavage pairs were supplemented from REBASE `emboss_e` release 611 (2026-10-29); the file's source, retrieval time and SHA-256 are recorded in the catalog and exported CSV. The LpnPI record differs between these sources, so its cleavage geometry is marked unavailable rather than guessed; it is also excluded as modification-dependent. Catalog hashes identify the complete resulting set of enzyme records. Older caches lacking the new strand coordinates are ignored.
+
+The default commercial filter also excludes motifs of one or two bases and a conservative list of known modification-dependent enzymes (for example [DpnI](https://www.neb.com/en/faqs/what-s-the-difference-between-dpni-dpnii-mboi-and-sau3ai), [MspJI/FspEI/LpnPI](https://www.neb.com/en-us/products/restriction-endonucleases/hf-nicking-master-mix-time-saver-other/restriction-enzymes-for-epigenetic-analysis-epimark-validated), [SgeI](https://www.thermofisher.com/order/catalog/product/es/en/ER2211), and [SibEnzyme's methyl-directed enzymes](https://sibenzyme.com/wp-content/uploads/pdf/1md-dna-endonucleases.pdf)). This is not a comprehensive methylation screen. The exploratory view keeps those natural motif matches visible on request but does not produce a predicted digest for known modification-dependent enzymes. Catalog supplier names do not guarantee current stock or validate chemistry. The mismatch score is a heuristic for ordering candidate site changes, not a primer-quality or thermodynamic score.
 
 The single-analysis CSV respects the active natural filter and scan depth and expands natural groups by allele and motif position. It includes the assembly (when known), scan settings, source, and catalog date without exporting a user's raw custom sequence. Share links contain only a public rsID. Batch rows identify offline fallback and failed queries separately; the batch stops rather than sending remaining IDs after a reported provider rate limit.
 
@@ -99,7 +103,7 @@ Electron 42.11.16 addresses [GHSA-jr5w-w6x2-84p9](https://github.com/electron/el
 The Windows installer is written to:
 
 ```text
-release/TrakCut-Setup-0.3.0.exe
+release/TrakCut-Setup-0.3.1.exe
 ```
 
 ## GitHub + Render Deployment
@@ -195,14 +199,14 @@ In the interface, use the refresh icon beside the enzyme set selector. Catalog G
 
 The desktop app can check a GitHub-hosted manifest from `About > Check for updates`.
 
-1. Create a GitHub Release such as `v0.3.0`.
-2. Upload the signed `release/TrakCut-Setup-0.3.0.exe` to that release.
+1. Create a GitHub Release such as `v0.3.1`.
+2. Upload the signed `release/TrakCut-Setup-0.3.1.exe` to that release.
 3. Copy `latest.example.json` to `latest.json`.
-4. Keep the manifest at `main/latest.json` in the `yildizmustafa58/TrakCut` repository. Its download and release page must both point to the matching `v0.3.0` release and `TrakCut-Setup-0.3.0.exe` installer; the checker rejects mismatched versions and filenames.
+4. Keep the manifest at `main/latest.json` in the `yildizmustafa58/TrakCut` repository. Its download and release page must both point to the matching `v0.3.1` release and `TrakCut-Setup-0.3.1.exe` installer; the checker rejects mismatched versions and filenames.
 5. Calculate the installer checksum and place its 64-character SHA-256 hex value in `sha256`:
 
 ```powershell
-Get-FileHash .\release\TrakCut-Setup-0.3.0.exe -Algorithm SHA256
+Get-FileHash .\release\TrakCut-Setup-0.3.1.exe -Algorithm SHA256
 ```
 
 6. Put the raw GitHub URL of `latest.json` into `package.json` under:
@@ -224,7 +228,7 @@ Run `npm run provenance` to create a uniquely named JSON record under `release/`
 For optional HMAC authentication, set `TRAKCUT_PROVENANCE_HMAC_KEY` to the base64 encoding of at least 32 cryptographically random bytes from your secret store. Keep this key outside the repository and application. Verify a saved record with:
 
 ```text
-npm run provenance -- --verify "release/TrakCut-Provenance-0.3.0-<record-id>.json"
+npm run provenance -- --verify "release/TrakCut-Provenance-0.3.1-<record-id>.json"
 ```
 
 The HMAC authenticates the recorded JSON to a holder of the same secret; it is not a public-key signature, an independent timestamp, or proof of authorship. The recorded UTC time is supplied by the build computer. Independent timestamping, DOI publication, signed Git commits, and formal registration are separate actions and are not performed by this script. Institutional or contractual rights must be established separately; the [official Turkish copyright office guidance](https://telifhaklari.ktb.gov.tr/TR-332392/istege-bagli-kayit-tescil-islemi-nedir.html) describes optional registration as a declarative record, not a grant of rights.

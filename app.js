@@ -102,24 +102,26 @@ async function ensureOfflineVariantCatalog() {
 }
 
 const starterEnzymes = [
-  { name: "EcoRI", motif: "GAATTC", cut: 1, set: "common" },
-  { name: "BamHI", motif: "GGATCC", cut: 1, set: "common" },
-  { name: "HindIII", motif: "AAGCTT", cut: 1, set: "common" },
-  { name: "PstI", motif: "CTGCAG", cut: 5, set: "common" },
-  { name: "XbaI", motif: "TCTAGA", cut: 1, set: "common" },
-  { name: "MspI", motif: "CCGG", cut: 1, set: "common" },
-  { name: "HaeIII", motif: "GGCC", cut: 2, set: "common" },
-  { name: "BstUI", motif: "CGCG", cut: 2, set: "common" },
-  { name: "NlaIII", motif: "CATG", cut: 4, set: "common" },
-  { name: "AluI", motif: "AGCT", cut: 2, set: "common" },
-  { name: "TaqI", motif: "TCGA", cut: 1, set: "all" },
-  { name: "HinfI", motif: "GANTC", cut: 1, set: "all" },
-  { name: "AciI", motif: "CCGC", cut: 1, set: "all" },
-  { name: "DdeI", motif: "CTNAG", cut: 1, set: "all" },
-  { name: "MboI", motif: "GATC", cut: 0, set: "all" },
-  { name: "RsaI", motif: "GTAC", cut: 2, set: "all" },
+  { name: "EcoRI", motif: "GAATTC", cut: 1, cutPairs: [[1, 5]], set: "common" },
+  { name: "BamHI", motif: "GGATCC", cut: 1, cutPairs: [[1, 5]], set: "common" },
+  { name: "HindIII", motif: "AAGCTT", cut: 1, cutPairs: [[1, 5]], set: "common" },
+  { name: "PstI", motif: "CTGCAG", cut: 5, cutPairs: [[5, 1]], set: "common" },
+  { name: "XbaI", motif: "TCTAGA", cut: 1, cutPairs: [[1, 5]], set: "common" },
+  { name: "MspI", motif: "CCGG", cut: 1, cutPairs: [[1, 3]], set: "common" },
+  { name: "HaeIII", motif: "GGCC", cut: 2, cutPairs: [[2, 2]], set: "common" },
+  { name: "BstUI", motif: "CGCG", cut: 2, cutPairs: [[2, 2]], set: "common" },
+  { name: "NlaIII", motif: "CATG", cut: 4, cutPairs: [[4, -1]], set: "common" },
+  { name: "AluI", motif: "AGCT", cut: 2, cutPairs: [[2, 2]], set: "common" },
+  { name: "TaqI", motif: "TCGA", cut: 1, cutPairs: [[1, 3]], set: "all" },
+  { name: "HinfI", motif: "GANTC", cut: 1, cutPairs: [[1, 4]], set: "all" },
+  { name: "AciI", motif: "CCGC", cut: 1, cutPairs: [[1, 3]], set: "all" },
+  { name: "DdeI", motif: "CTNAG", cut: 1, cutPairs: [[1, 4]], set: "all" },
+  { name: "MboI", motif: "GATC", cut: -1, cutPairs: [[-1, 4]], set: "all" },
+  { name: "RsaI", motif: "GTAC", cut: 2, cutPairs: [[2, 2]], set: "all" },
 ].map((enzyme) => ({
   ...enzyme,
+  cuts: 2,
+  cleavageAvailable: true,
   // All fast-panel enzymes have supplier N in the bundled REBASE snapshot.
   commercial: true,
   supplierCodes: ["N"],
@@ -165,10 +167,11 @@ const complement = {
 const ENSEMBL_BASE_URL = "/api/ensembl";
 const PUBLIC_TRAKCUT_URL = "https://trakcut.onrender.com/";
 const MAX_BATCH_VARIANTS = 10;
-// Known requirements for modified substrates (NEB, Thermo Fisher and
+// Known modified-substrate requirements (NEB, Thermo Fisher, SibEnzyme and
 // published GlaI/PvuRts1I studies). This is not a complete methylation database.
 const MODIFICATION_DEPENDENT_ENZYMES = new Set([
-  "abasi", "dpni", "fspei", "glai", "lpnpi", "mcrbc", "mspji", "pvurts1i", "sgei",
+  "abasi", "aoxi", "aspbhi", "bisi", "blsi", "dpni", "elmi", "fspei", "glai", "glui", "kroi", "lpnpi",
+  "mcrbc", "mspji", "mtei", "pcsi", "pkri", "pvurts1i", "rlai", "sgei", "sgrti",
 ]);
 const DEFAULT_FLANK_SIZE = 30;
 const MIN_FLANK_SIZE = 18;
@@ -220,6 +223,7 @@ let enzymeCatalogCount = starterEnzymes.length;
 let enzymeCatalogSource = "";
 let enzymeCatalogDate = "";
 let enzymeCatalogSha256 = "";
+let enzymeCleavageSource = null;
 let enzymeCatalogPinned = false;
 const siteData = { version: "", publicContact: "", hasSecurityContact: false, rebasePinned: false };
 const ANALYSIS_PROVENANCE_COLUMNS = [
@@ -228,6 +232,7 @@ const ANALYSIS_PROVENANCE_COLUMNS = [
   "ensembl_variant_reported_releases", "ensembl_variant_retrieved_at_utc", "ensembl_variant_release_reported_at_utc",
   "ensembl_sequence_reported_releases", "ensembl_sequence_retrieved_at_utc", "ensembl_sequence_release_reported_at_utc",
   "sequence_source", "ncbi_sequence_fallback", "ncbi_fallback_reason",
+  "rebase_cleavage_release", "rebase_cleavage_retrieved_at_utc", "rebase_cleavage_source_sha256",
 ];
 let showAllNaturalCandidates = false;
 let batchRunning = false;
@@ -249,7 +254,7 @@ const MAX_BROWSER_REMOTE_REQUESTS = 3;
 let activeBrowserRemoteRequests = 0;
 const browserRemoteRequestQueue = [];
 const MAX_CLIENT_CACHE_ENTRIES = 250;
-const ENZYME_STORAGE_KEY = "trakcutEnzymeCatalogV2";
+const ENZYME_STORAGE_KEY = "trakcutEnzymeCatalogV3";
 
 const translations = {
   tr: {
@@ -340,7 +345,7 @@ const translations = {
     gelSimulationNote: "In silico dizi penceresi simülasyonu; deneysel jel veya doğrulanmış PCR amplikonu değildir.",
     gelNoResults: "Jel için önce bir analiz yapın.",
     gelUncut: "Kesilmemiş",
-    gelSchematicNote: "Bant göçü ve parlaklığı şematiktir; gerçek jel çözünürlüğü ve küçük fragman görünürlüğü modellenmez.",
+    gelSchematicNote: "Bantlar üst zincir uzunluğunu gösterir; çıkıntılı uçlarda eşleşmiş baz sayısı değişir. Göç ve parlaklık şematiktir.",
     downloadGel: "PNG olarak indir",
     gelDownloadFailed: "Jel görseli oluşturulamadı; tekrar deneyin.",
     analyzed: "{id} analiz edildi; {count} enzim tarandı ({source})",
@@ -474,6 +479,7 @@ const translations = {
     securityContact: "Güvenlik açığı bildirimi",
     footerVersion: "TrakCut sürümü",
     footerRebase: "REBASE katalog tarihi (UTC)",
+    footerCleavageRelease: "REBASE kesim verisi sürümü",
     footerEnsembl: "Ensembl’in bildirdiği veri sürümü",
     footerReleaseNote: "Gösterilen Ensembl sürümü, veri alımına yakın zamanda hizmetin bildirdiği sürümdür.",
     footerRebaseCount: "REBASE katalog kaydı",
@@ -609,7 +615,7 @@ const translations = {
     gelSimulationNote: "In silico sequence-window simulation; not an experimental gel or a validated PCR amplicon.",
     gelNoResults: "Run an analysis before viewing the gel.",
     gelUncut: "Uncut",
-    gelSchematicNote: "Migration and brightness are schematic; actual gel resolution and small-fragment visibility are not modeled.",
+    gelSchematicNote: "Bands show top-strand lengths; overhangs change the number of paired bases. Migration and brightness are schematic.",
     downloadGel: "Download PNG",
     gelDownloadFailed: "The gel image could not be generated; please try again.",
     analyzed: "{id} analyzed; {count} enzymes scanned ({source})",
@@ -743,6 +749,7 @@ const translations = {
     securityContact: "Report a security issue",
     footerVersion: "TrakCut version",
     footerRebase: "REBASE catalog date (UTC)",
+    footerCleavageRelease: "REBASE cleavage data release",
     footerEnsembl: "Ensembl reported data release",
     footerReleaseNote: "The Ensembl release is the one reported by the service around retrieval.",
     footerRebaseCount: "REBASE catalog records",
@@ -1460,7 +1467,11 @@ async function loadEnzymeCatalog() {
 }
 
 function applyEnzymeCatalog(data, state) {
-  if (!Array.isArray(data.enzymes) || !data.enzymes.length) throw new Error("Empty enzyme catalog");
+  if (data.schemaVersion !== 2 || !Array.isArray(data.enzymes) || !data.enzymes.length ||
+      data.enzymes.some((enzyme) => !Array.isArray(enzyme.cutPairs) ||
+        (enzyme.cleavageAvailable !== false && enzyme.cutPairs.length !== enzyme.cuts / 2))) {
+    throw new Error("Incompatible enzyme catalog");
+  }
   const commonByName = new Map(starterEnzymes.map((enzyme) => [enzyme.name, enzyme]));
   enzymes = data.enzymes.map((enzyme) => ({
     ...enzyme,
@@ -1472,6 +1483,7 @@ function applyEnzymeCatalog(data, state) {
   const time = Date.parse(data.refreshedAt);
   enzymeCatalogDate = Number.isFinite(time) ? new Date(time).toISOString() : "";
   enzymeCatalogSha256 = /^[a-f0-9]{64}$/.test(data.sha256 || "") ? data.sha256 : "";
+  enzymeCleavageSource = data.cleavageSource || null;
   enzymeCatalogPinned = data.pinned === true;
   renderSiteData();
 }
@@ -1674,6 +1686,8 @@ function saveEnzymeCatalogToStorage(data) {
         source: data.source || "",
         count: data.count || data.enzymes?.length || 0,
         sha256: data.sha256 || "",
+        schemaVersion: data.schemaVersion,
+        cleavageSource: data.cleavageSource || null,
         pinned: data.pinned === true,
         enzymes: data.enzymes || [],
       }),
@@ -1709,6 +1723,7 @@ function catalogProvenance(enzymeSet) {
     date: enzymeCatalogDate,
     count: enzymeCatalogCount,
     sha256: enzymeCatalogSha256,
+    cleavageSource: enzymeCleavageSource,
     pinned: enzymeCatalogPinned,
     enzymeSet,
   };
@@ -1732,6 +1747,7 @@ function renderSiteData() {
   const releases = ensemblReportedReleases(currentState?.snp);
   setText("#footerRebase", date ? date.slice(0, 10) : "—");
   setText("#footerRebaseCount", date ? catalog.count : "—");
+  setText("#footerCleavageRelease", catalog?.cleavageSource?.release || "—");
   setText("#footerRebasePinned", pinned ? t("rebasePinned") : "");
   setText("#footerEnsembl", releases || "—");
   document.querySelector("#footerRebasePinned").hidden = !pinned;
@@ -1845,6 +1861,7 @@ function analysisProvenanceValues(snp, catalog) {
     ]),
     snp?.sequenceSource, snp?.sequenceSource ? String(snp.sequenceSource === "ncbi") : "",
     snp?.sequenceSource === "ncbi" ? snp.sequenceFallbackReason || "" : "",
+    catalog?.cleavageSource?.release, catalog?.cleavageSource?.retrievedAt, catalog?.cleavageSource?.sha256,
   ];
 }
 
@@ -3180,7 +3197,8 @@ function findNaturalRflp(snp, enzymeList) {
     const profilesByAllele = new Map(
       snp.alleles.map((allele) => {
         const sequence = sequencesByAllele.get(allele);
-        const motifPositions = motifPositionFor(allele, enzyme);
+        const motifPositions = motifPositionFor(allele, enzyme).filter((position) =>
+          cutPairsForMatch(enzyme, position, sequence.length, sequence).length > 0);
         const cutCoordinates = cutCoordinatesForPositions(enzyme, motifPositions, sequence.length, sequence);
         return [allele, {
           sequence,
@@ -3303,7 +3321,8 @@ function isLowSpecificityNBlockMotif(enzyme, motifPosition, snp, allele, segment
 }
 
 function resultForCut(enzyme, allele, motifPosition, sequenceLength, type, sequence, nonSnpCuts = []) {
-  const motifPositions = sequence ? findMotifPositions(sequence, enzyme.motif) : [motifPosition];
+  const motifPositions = (sequence ? findMotifPositions(sequence, enzyme.motif) : [motifPosition])
+    .filter((position) => cutPairsForMatch(enzyme, position, sequenceLength, sequence).length > 0);
   const cutPosition = cutCoordinateForMatch(enzyme, motifPosition, sequenceLength, sequence);
   const cutCoordinates = cutCoordinatesForPositions(enzyme, motifPositions, sequenceLength, sequence);
   const matchedSegment = sequence ? sequence.slice(motifPosition, motifPosition + enzyme.motif.length) : "";
@@ -3313,10 +3332,11 @@ function resultForCut(enzyme, allele, motifPosition, sequenceLength, type, seque
     enzyme: enzyme.name,
     motif: enzyme.motif,
     motifPosition,
-    cutPosition: Math.max(0, Math.min(sequenceLength, cutPosition)),
+    cutPosition,
     sequence,
     cutPositions: motifPositions,
     cutCoordinates,
+    cleavageKey: cleavageGeometryKey(enzyme, matchedMotifForPosition(sequence, motifPosition, enzyme).strand),
     matchedSegment,
     highlightedSegment: highlightDegenerateMatch(matchedMotif, matchedSegment),
     matchExplanation: motifExplanation(matchedMotif, matchedSegment),
@@ -3637,9 +3657,7 @@ function collapseIsomerDesigns(designs, enzymeList) {
       || enzymeByName.get(design.enzyme);
     const reverseMotif = enzyme ? reverseComplementMotif(enzyme.motif) : "";
     const orientation = enzyme && reverseMotif !== enzyme.motif && design.enzymeMotif === reverseMotif ? "-" : "+";
-    const cutOffset = enzyme
-      ? (orientation === "+" ? Number(enzyme.cut) + 1 : enzyme.motif.length - Number(enzyme.cut) - 1)
-      : design.enzyme;
+    const cutOffset = enzyme ? cleavageGeometryKey(enzyme, orientation) : design.enzyme;
     const key = JSON.stringify([
       enzyme ? canonicalMotif(enzyme.motif) : design.enzyme,
       cutOffset,
@@ -3692,16 +3710,41 @@ function matchedMotifForPosition(sequence, motifPosition, enzyme) {
   return { motif: enzyme.motif, strand: "+" };
 }
 
-function cutCoordinateForMatch(enzyme, motifPosition, sequenceLength, sequence) {
+function cleavageOffsets(enzyme, strand = "+") {
+  if (enzyme?.cleavageAvailable === false || !Array.isArray(enzyme?.cutPairs)) return [];
+  // EMBOSS numbers residues ... -2, -1, 1, 2 ... with no zero. Convert
+  // residue positions to interbase offsets measured from the motif start.
+  const interbase = (cut) => cut < 0 ? cut + 1 : cut;
+  return enzyme.cutPairs.map(([top, bottom]) => {
+    if (!Number.isSafeInteger(top) || !Number.isSafeInteger(bottom) || top === 0 || bottom === 0) return null;
+    const first = interbase(top);
+    const second = interbase(bottom);
+    return strand === "-"
+      ? [enzyme.motif.length - second, enzyme.motif.length - first]
+      : [first, second];
+  }).filter(Boolean);
+}
+
+function cleavageGeometryKey(enzyme, strand = "+") {
+  const pairs = cleavageOffsets(enzyme, strand).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  return pairs.length ? JSON.stringify(pairs) : `unknown:${enzyme.name}`;
+}
+
+function cutPairsForMatch(enzyme, motifPosition, sequenceLength, sequence) {
   const matched = matchedMotifForPosition(sequence, motifPosition, enzyme);
-  const directOffset = Number(enzyme.cut) + 1;
-  const reverseOffset = enzyme.motif.length - Number(enzyme.cut) - 1;
-  const offset = matched.strand === "-" ? reverseOffset : directOffset;
-  return Math.max(0, Math.min(sequenceLength, motifPosition + offset));
+  return cleavageOffsets(enzyme, matched.strand)
+    .map(([top, bottom]) => [motifPosition + top, motifPosition + bottom])
+    // A double-strand break requires both strand cuts within the supplied window.
+    .filter(([top, bottom]) => top >= 0 && top <= sequenceLength && bottom >= 0 && bottom <= sequenceLength);
+}
+
+function cutCoordinateForMatch(enzyme, motifPosition, sequenceLength, sequence) {
+  return cutPairsForMatch(enzyme, motifPosition, sequenceLength, sequence)[0]?.[0] ?? null;
 }
 
 function cutCoordinatesForPositions(enzyme, motifPositions, sequenceLength, sequence) {
-  return motifPositions.map((position) => cutCoordinateForMatch(enzyme, position, sequenceLength, sequence));
+  return motifPositions.flatMap((position) =>
+    cutPairsForMatch(enzyme, position, sequenceLength, sequence).map(([top]) => top));
 }
 
 function motifMatches(segment, motif) {
@@ -3745,7 +3788,9 @@ function withIsomerMetadata(enzymeList) {
 }
 
 function isomerKey(enzyme) {
-  return `${canonicalMotif(enzyme.motif)}|${enzyme.cut}`;
+  const motif = canonicalMotif(enzyme.motif);
+  const strand = motif === enzyme.motif ? "+" : "-";
+  return `${motif}|${cleavageGeometryKey(enzyme, strand)}`;
 }
 
 function canonicalMotif(motif) {
@@ -4167,11 +4212,13 @@ function groupNaturalResults(results, snp = currentState?.snp) {
     const signature = JSON.stringify([
       canonicalMotif(enzymeResults[0].motif),
       enzymeResults[0].catalogCaution || "",
+      Boolean(enzymeResults[0].commercial),
       enzymeResults.map((result) => [
         result.allele,
         result.motifPosition,
         [...result.cutPositions].sort((a, b) => a - b),
         [...result.cutCoordinates].sort((a, b) => a - b),
+        result.cleavageKey || "",
         result.fragments,
         result.matchedSegment,
         result.type,
@@ -4342,10 +4389,12 @@ function renderNatural(results) {
       (group, index) => {
         const result = group.representative;
         const rowClass = naturalGroupClasses(group);
-        const title = naturalGroupTitle(group);
+        const title = [naturalGroupTitle(group), result.catalogCaution === "modificationDependent" ? t("modificationDependent") : ""]
+          .filter(Boolean).join(" | ");
         const detailId = `natural-detail-${index}`;
         return `<tr class="natural-group-row ${rowClass}" title="${escapeHtml(title)}" data-detail-id="${detailId}">
         <td class="result-enzyme"><strong class="enzyme-group-name">${enzymeNamesHtml(group.enzymeNames)}</strong>
+          ${result.catalogCaution === "modificationDependent" ? `<span class="warning-chip substrate-warning">${escapeHtml(t("modificationDependent"))}</span>` : ""}
           ${group.results.some((hit) => hit.warningClass) ? `<span class="warning-chip inline-cut-warning">${t("extraCut")}</span>` : ""}</td>
         <td class="result-motif">${escapeHtml(result.motif)}</td>
         <td class="result-extra">${groupedIsomerBadge(result, group.enzymeNames)}</td>

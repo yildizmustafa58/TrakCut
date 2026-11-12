@@ -1,7 +1,7 @@
 {
-  "version": "0.3.0",
-  "downloadUrl": "https://github.com/yildizmustafa58/TrakCut/releases/download/v0.3.0/TrakCut-Setup-0.3.0.exe",
-  "releaseUrl": "https://github.com/yildizmustafa58/TrakCut/releases/tag/v0.3.0",
+  "version": "0.3.1",
+  "downloadUrl": "https://github.com/yildizmustafa58/TrakCut/releases/download/v0.3.1/TrakCut-Setup-0.3.1.exe",
+  "releaseUrl": "https://github.com/yildizmustafa58/TrakCut/releases/tag/v0.3.1",
   "sha256": "REPLACE_WITH_64_CHARACTER_SHA256",
   "notes": "Self-hosted typography, lighter logo-aligned interface, mobile-first search and result cards, computational candidate summary, consistent single-enzyme gel simulation with PNG export, staged loading, accessible retry and print layouts."
 }

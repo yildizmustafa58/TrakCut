@@ -74,7 +74,7 @@ test("the server hardens catalog refresh and keeps successful variant data reusa
     const now = Date.now();
     t.mock.timers.enable({ apis: ["Date"], now });
     const catalogFiles = {
-      "/rebase/emboss_e.txt": "SampleI GAATTC 6 2 1 1\n",
+      "/rebase/emboss_e.txt": "# REBASE version 611\nSampleI GAATTC 6 2 0 1 5 0 0\n",
       "/rebase/type2.txt": "header\n<1>SampleI\n<5>N\n",
       "/rebase/emboss_s.txt": "N New England Biolabs\n",
     };
@@ -106,6 +106,9 @@ test("the server hardens catalog refresh and keeps successful variant data reusa
     const catalog = await fresh.json();
     assert.equal(catalog.updated, true);
     assert.deepEqual(catalog.enzymes.map((enzyme) => enzyme.name), ["SampleI"]);
+    assert.deepEqual(catalog.enzymes[0].cutPairs, [[1, 5]]);
+    assert.equal(catalog.schemaVersion, 2);
+    assert.equal(catalog.cleavageSource.release, "611");
     assert.equal(upstream.mock.callCount(), 3);
     const limited = await refresh("198.51.100.2");
     assert.equal(limited.status, 429);

@@ -34,7 +34,7 @@ function harness(extra = {}) {
     batchRequestedCount: 0,
     batchStartedAtUtc: "",
     t: (key) => key,
-    siteData: { version: "0.3.0", rebasePinned: false },
+    siteData: { version: "0.3.1", rebasePinned: false },
     enzymeCatalogPinned: false,
     submitButton: { disabled: false },
     getSelectedFlankSize: () => 30,
@@ -238,8 +238,9 @@ test("single and batch exports preserve the analyzed records' provenance", () =>
     ensemblVariant: { releases: [116], retrievedAtUtc },
     ensemblSequence: { releases: [117], retrievedAtUtc, releaseReportedAtUtc: retrievedAtUtc },
   } };
-  const catalog = { pinned: true, count: 722, sha256: "f".repeat(64) };
-  const rows = context.buildAnalysisCsvRows({ snp, catalog, prioritized: [] }, [], "0.3.0");
+  const catalog = { pinned: true, count: 722, sha256: "f".repeat(64),
+    cleavageSource: { release: "611", retrievedAt: retrievedAtUtc, sha256: "e".repeat(64) } };
+  const rows = context.buildAnalysisCsvRows({ snp, catalog, prioritized: [] }, [], "0.3.1");
   context.batchRows = [{ id: "rs42", snp, catalog }, { id: "rs43", catalog }];
   context.downloadBatchCsv();
   const dataRow = (table, index) => Object.fromEntries(table[0].map((name, col) => [name, table[index][col]]));
@@ -253,6 +254,9 @@ test("single and batch exports preserve the analyzed records' provenance", () =>
     assert.equal(record.catalog_count, 722);
     assert.equal(record.catalog_enzymes_sha256, catalog.sha256);
     assert.equal(record.catalog_pinned, "true");
+    assert.equal(record.rebase_cleavage_release, "611");
+    assert.equal(record.rebase_cleavage_retrieved_at_utc, retrievedAtUtc);
+    assert.equal(record.rebase_cleavage_source_sha256, "e".repeat(64));
   }
   assert.equal(dataRow(batchCsv, 2).dbsnp_last_update_build_id, undefined);
   assert.equal(dataRow(batchCsv, 2).ensembl_sequence_reported_releases, undefined);
