@@ -4,7 +4,24 @@ const http = require("node:http");
 const https = require("node:https");
 const { Readable } = require("node:stream");
 const test = require("node:test");
-const { startServer, stopServer, tryAcquireRemoteRequest, releaseRemoteRequest } = require("../server");
+const { startServer, stopServer, tryAcquireRemoteRequest, releaseRemoteRequest, grch38ChromosomeRefSeq } = require("../server");
+
+test("GRCh38 chromosome accessions use the assembly's actual RefSeq versions", () => {
+  const accessions = [
+    "NC_000001.11", "NC_000002.12", "NC_000003.12", "NC_000004.12", "NC_000005.10", "NC_000006.12",
+    "NC_000007.14", "NC_000008.11", "NC_000009.12", "NC_000010.11", "NC_000011.10", "NC_000012.12",
+    "NC_000013.11", "NC_000014.9", "NC_000015.10", "NC_000016.10", "NC_000017.11", "NC_000018.10",
+    "NC_000019.10", "NC_000020.11", "NC_000021.9", "NC_000022.11", "NC_000023.11", "NC_000024.10",
+  ];
+  accessions.forEach((accession, index) => {
+    const chromosome = index === 22 ? "X" : index === 23 ? "Y" : String(index + 1);
+    assert.equal(grch38ChromosomeRefSeq(chromosome, "GRCh38.p14"), accession);
+  });
+  assert.equal(grch38ChromosomeRefSeq("1", "GRCh37"), null);
+  assert.equal(grch38ChromosomeRefSeq("1", ""), null);
+  assert.equal(grch38ChromosomeRefSeq("MT", "GRCh38"), null);
+  assert.equal(grch38ChromosomeRefSeq("25", "GRCh38"), null);
+});
 
 function stubUpstream(t, { status = 200, body = "{}", error, timeout = false }) {
   return t.mock.method(https, "get", (_url, _options, onResponse) => {
@@ -64,6 +81,26 @@ test("variant API distinguishes confirmed absence from temporary provider failur
     assert.equal(result.status, 404);
     assert.equal(result.body.code, "VARIANT_NOT_FOUND");
     assert.equal(result.body.id, undefined);
+  });
+
+  await t.test("offline records returned by the normal API use GRCh38 accessions", async (t) => {
+    stubUpstream(t, { error: Object.assign(new Error("unavailable"), { code: "EACCES" }) });
+    for (const [id, accession, reference] of [
+      ["rs999923", "NC_000001.11", "T"], ["rs999848", "NC_000002.12", "T"],
+      ["rs2285053", "NC_000016.10", "C"], ["rs6265", "NC_000011.10", "C"],
+      ["rs999967", "NC_000019.10", "A"],
+    ]) {
+      const result = await getJson(port, `/api/ncbi/refsnp/${id}`);
+      assert.equal(result.status, 200);
+      assert.equal(result.body.seqId, accession);
+      assert.equal(result.body.reference, reference);
+      assert.deepEqual(result.body.refseqAccessions, [accession]);
+      assert.match(result.body.source, /offline/i);
+      if (id === "rs999967") {
+        assert.equal(result.body.flankLeft, "TGTCACCCGAGCCTCATGGGTGGCT");
+        assert.equal(result.body.flankRight, "GGAATACAGGCGTAGTCATGTAGGT");
+      }
+    }
   });
 
   await t.test("Ensembl's exact structured 400 identifies the requested missing rsID", async (t) => {

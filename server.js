@@ -33,6 +33,14 @@ const rebaseBaseUrl = process.env.TRAKCUT_REBASE_BASE_URL || "https://rebase.neb
 const ensemblBaseUrl = "https://rest.ensembl.org";
 const ncbiRefsnpBaseUrl = "https://api.ncbi.nlm.nih.gov/variation/v0/refsnp/";
 const ncbiSnpPageBaseUrl = "https://www.ncbi.nlm.nih.gov/snp/rs";
+// GRCh38 primary chromosome accessions from the Genome Reference Consortium.
+// https://www.ncbi.nlm.nih.gov/grc/human/data?asm=GRCh38
+const grch38ChromosomeVersions = Object.freeze({
+  "1": 11, "2": 12, "3": 12, "4": 12, "5": 10, "6": 12, "7": 14, "8": 11,
+  "9": 12, "10": 11, "11": 10, "12": 12, "13": 11, "14": 9, "15": 10,
+  "16": 10, "17": 11, "18": 10, "19": 10, "20": 11, "21": 9, "22": 11,
+  X: 11, Y: 10,
+});
 const pubmedSearchBaseUrl = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi";
 const pubmedFetchBaseUrl = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi";
 const geneSummaryBaseUrl = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi";
@@ -1226,9 +1234,9 @@ function loadOfflineNcbiVariantModel(rsNumber) {
   const alternates = uniqueAlleleLabels(record.alternateAlleles);
   const observedAlleles = uniqueAlleleLabels(record.alleles || [reference, ...alternates]);
   const alleleSequenceByLabel = record.alleleSequenceByLabel || Object.fromEntries([reference, ...alternates].map((allele) => [allele, allele]));
-  const chromosome = record.chromosome ? String(record.chromosome) : null;
+  const chromosome = record.chromosome ? String(record.chromosome).toUpperCase() : null;
   const position1 = Number(record.position1);
-  const seqId = chromosome && /^\d+$/.test(chromosome) ? `NC_${chromosome.padStart(6, "0")}.10` : null;
+  const seqId = grch38ChromosomeRefSeq(chromosome, record.build);
   return {
     id,
     reference,
@@ -1245,7 +1253,7 @@ function loadOfflineNcbiVariantModel(rsNumber) {
     position0: Number.isFinite(position1) ? position1 - 1 : null,
     position1: Number.isFinite(position1) ? position1 : null,
     variantType: "snv",
-    assembly: record.build || "GRCh38",
+    assembly: record.build || "",
     flankLeft: record.flankLeft || "",
     flankRight: record.flankRight || "",
     gene: record.gene || "",
@@ -1253,6 +1261,15 @@ function loadOfflineNcbiVariantModel(rsNumber) {
     refseqAccessions: seqId ? [seqId] : [],
     source: record.source || "TrakCut offline variant catalog",
   };
+}
+
+function grch38ChromosomeRefSeq(chromosome, assembly) {
+  if (!/^GRCh38(?:\.p\d+)?$/i.test(String(assembly || ""))) return null;
+  const key = String(chromosome || "").toUpperCase();
+  const version = Object.hasOwn(grch38ChromosomeVersions, key) ? grch38ChromosomeVersions[key] : null;
+  if (!version) return null;
+  const number = key === "X" ? "23" : key === "Y" ? "24" : key;
+  return `NC_${number.padStart(6, "0")}.${version}`;
 }
 
 async function fetchNcbiAlleleModel(rsNumber) {
@@ -2238,6 +2255,7 @@ module.exports = {
   parseSupplierCodes,
   parseNcbiTopmedGlobalFrequencies,
   parseNcbiGlobalFrequencies,
+  grch38ChromosomeRefSeq,
   fetchText,
   isTrustedUpdateUrl,
   isTrustedManifestUrl,

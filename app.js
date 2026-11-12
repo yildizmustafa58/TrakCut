@@ -343,6 +343,7 @@ const translations = {
     analyzed: "{id} analiz edildi; {count} enzim tarandı ({source})",
     analysisError: "Analiz sırasında hata oluştu",
     liveDataUnavailable: "NCBI/Ensembl verisi şu anda alınamadı. Servis veya bağlantı geçici olarak kullanılamıyor; lütfen tekrar deneyin.",
+    referenceMismatch: "Referans alel ile alınan dizi uyuşmuyor. Analiz tamamlanamadı; veri kaynaklarını kontrol edip tekrar deneyin.",
     variantNotFound: "{id} için kayıt bulunamadı. rsID numarasını kontrol edin.",
     upstreamBusy: "Veri servisi şu anda yoğun veya istek sınırına ulaşıldı. Lütfen biraz sonra tekrar deneyin.",
     noGrch38Match: "{id} için GRCh38 kromozom eşleşmesi bulunamadı",
@@ -609,6 +610,7 @@ const translations = {
     analyzed: "{id} analyzed; {count} enzymes scanned ({source})",
     analysisError: "An error occurred during analysis",
     liveDataUnavailable: "NCBI/Ensembl data could not be retrieved. The service or connection is temporarily unavailable; please try again.",
+    referenceMismatch: "The reference allele does not match the retrieved sequence. The analysis could not be completed; check the data sources and try again.",
     variantNotFound: "No record was found for {id}. Please check the rsID number.",
     upstreamBusy: "The data service is busy or the request limit was reached. Please try again later.",
     noGrch38Match: "No GRCh38 chromosome mapping was found for {id}.",
@@ -1305,7 +1307,7 @@ function renderAnalysisStatus() {
     : params;
   setStatus(t(key, values), tone);
   snpInput.setAttribute("aria-invalid", String(tone === "error"));
-  const retryable = tone === "error" && ["liveDataUnavailable", "upstreamBusy"].includes(key);
+  const retryable = tone === "error" && ["liveDataUnavailable", "upstreamBusy", "referenceMismatch"].includes(key);
   statusLine.classList.toggle("status-not-found", tone === "error" && key === "variantNotFound");
   statusLine.classList.toggle("status-retryable", retryable);
   const retry = document.querySelector("#retryAnalysisButton");
@@ -1325,6 +1327,7 @@ function analysisErrorKey(error) {
   if (error?.code === "VARIANT_NOT_FOUND") return "variantNotFound";
   if (["UPSTREAM_BUSY", "RATE_LIMITED"].includes(error?.code)) return "upstreamBusy";
   if (error?.code === "NO_GRCH38_MATCH") return "noGrch38Match";
+  if (error?.code === "REFERENCE_MISMATCH") return "referenceMismatch";
   if (error?.code === "ALLELES_UNAVAILABLE") return "singleBaseAllelesMissing";
   if (error?.code === "INVALID_INPUT") return "invalidInput";
   if (error?.code === "REBASE_PINNED_UNAVAILABLE") return "rebasePinnedUnavailable";
@@ -2007,7 +2010,7 @@ async function parseSnpInput(input, flankSize, onProgress = () => {}) {
     try {
       return await fetchSnpFromEnsembl(normalized, flankSize, onProgress);
     } catch (error) {
-      if (snpDatabase[normalized] && error?.code !== "VARIANT_NOT_FOUND") {
+      if (snpDatabase[normalized] && !["VARIANT_NOT_FOUND", "REFERENCE_MISMATCH"].includes(error?.code)) {
         return {
           ...snpDatabase[normalized],
           region: snpDatabase[normalized].region || { tone: "unavailable", detailKey: "regionFetchFailed" },
@@ -2063,6 +2066,16 @@ async function fetchSnpFromEnsembl(rsId, flankSize, onProgress = () => {}) {
   return request;
 }
 
+function expectedReferenceSequence(ncbi, mapping) {
+  if (typeof ncbi?.referenceSequence === "string") return ncbi.referenceSequence.toUpperCase();
+  if (typeof ncbi?.reference === "string" && /^[ACGT]+$/i.test(ncbi.reference)) {
+    return ncbi.reference.toUpperCase();
+  }
+  if (ncbi || mapping?.strand !== 1) return null;
+  const firstAllele = String(mapping.allele_string || "").split("/")[0].toUpperCase();
+  return /^[ACGT]+$/.test(firstAllele) ? firstAllele : null;
+}
+
 async function fetchSnpFromEnsemblLive(rsId, flankSize, onProgress = () => {}) {
   onProgress("loadingVariant", 1);
   const lookupErrors = [];
@@ -2099,7 +2112,7 @@ async function fetchSnpFromEnsemblLive(rsId, flankSize, onProgress = () => {}) {
 
   onProgress("loadingContext", 2);
   const preliminaryStart = ncbi?.position1 || mapping.start;
-  const preliminaryReferenceSpan = Number.isFinite(Number(ncbi?.referenceSpan))
+  const preliminaryReferenceSpan = ncbi?.referenceSpan != null && Number.isFinite(Number(ncbi.referenceSpan))
     ? Math.max(0, Number(ncbi.referenceSpan))
     : Math.max(1, mapping.end - mapping.start + 1);
   const leftStart = Math.max(1, preliminaryStart - flankSize);
@@ -2109,6 +2122,14 @@ async function fetchSnpFromEnsemblLive(rsId, flankSize, onProgress = () => {}) {
   ).then((data) => {
     if (typeof data?.seq !== "string" || data.seq.length !== rightEnd - leftStart + 1) {
       throw analysisError("UPSTREAM_UNAVAILABLE");
+    }
+    const referenceSequence = expectedReferenceSequence(ncbi, mapping);
+    const referenceOffset = preliminaryStart - leftStart;
+    if (referenceSequence && (
+      referenceSequence.length !== preliminaryReferenceSpan ||
+      data.seq.slice(referenceOffset, referenceOffset + preliminaryReferenceSpan).toUpperCase() !== referenceSequence
+    )) {
+      throw analysisError("REFERENCE_MISMATCH");
     }
     return { seq: data.seq, leftStart, rightEnd, source: "ensembl", provenance: data.trakcutProvenance };
   }).catch(async (ensemblError) => {
@@ -2131,6 +2152,14 @@ async function fetchSnpFromEnsemblLive(rsId, flankSize, onProgress = () => {}) {
       if (!matchedPlacement) {
         throw new Error("NCBI ve Ensembl GRCh38 yerleşimleri uyuşmuyor");
       }
+      const referenceSequence = expectedReferenceSequence(placement, null);
+      const referenceOffset = backup.position1 - backup.leftStart;
+      if (referenceSequence && (
+        referenceSequence.length !== backup.referenceSpan ||
+        backup.seq.slice(referenceOffset, referenceOffset + backup.referenceSpan).toUpperCase() !== referenceSequence
+      )) {
+        throw analysisError("REFERENCE_MISMATCH");
+      }
       return {
         seq: backup.seq,
         leftStart: backup.leftStart,
@@ -2140,6 +2169,9 @@ async function fetchSnpFromEnsemblLive(rsId, flankSize, onProgress = () => {}) {
         placement,
       };
     } catch (ncbiError) {
+      if ([ensemblError, ncbiError].some((error) => error?.code === "REFERENCE_MISMATCH")) {
+        throw analysisError("REFERENCE_MISMATCH");
+      }
       const busy = [ensemblError, ncbiError].some((error) => ["UPSTREAM_BUSY", "RATE_LIMITED"].includes(error?.code));
       throw analysisError(busy ? "UPSTREAM_BUSY" : "UPSTREAM_UNAVAILABLE");
     }
@@ -2174,7 +2206,7 @@ async function fetchSnpFromEnsemblLive(rsId, flankSize, onProgress = () => {}) {
     throw analysisError("ALLELES_UNAVAILABLE");
   }
   const start = resolvedNcbi?.position1 || mapping.start;
-  const referenceSpan = Number.isFinite(Number(resolvedNcbi?.referenceSpan))
+  const referenceSpan = resolvedNcbi?.referenceSpan != null && Number.isFinite(Number(resolvedNcbi.referenceSpan))
     ? Math.max(0, Number(resolvedNcbi.referenceSpan))
     : preliminaryReferenceSpan;
   const snpOffset = start - sequenceResult.leftStart;

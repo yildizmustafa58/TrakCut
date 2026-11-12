@@ -266,6 +266,7 @@ test("error categories distinguish nonexistent variants, unavailable services an
   for (const [code, key] of [
     ["VARIANT_NOT_FOUND", "variantNotFound"], ["UPSTREAM_BUSY", "upstreamBusy"],
     ["RATE_LIMITED", "upstreamBusy"], ["NO_GRCH38_MATCH", "noGrch38Match"],
+    ["REFERENCE_MISMATCH", "referenceMismatch"],
     ["ALLELES_UNAVAILABLE", "singleBaseAllelesMissing"], ["INVALID_INPUT", "invalidInput"],
     ["NETWORK_FAILURE", "liveDataUnavailable"],
   ]) assert.equal(context.analysisErrorKey({ code }), key);
@@ -427,7 +428,7 @@ test("validation mode rejects an unavailable pinned catalog even for the fast pa
 });
 
 function liveLookupHarness({ ncbiError = "VARIANT_NOT_FOUND", variation, variationError } = {}) {
-  const h = harness(["fetchSnpFromEnsemblLive", "analysisError"]);
+  const h = harness(["fetchSnpFromEnsemblLive", "expectedReferenceSequence", "analysisError"]);
   Object.assign(h.context, {
     OPTIONAL_REMOTE_TIMEOUT_MS: 20000,
     GENE_REMOTE_TIMEOUT_MS: 20000,
@@ -494,6 +495,95 @@ test("a successful Ensembl placement remains analyzable when NCBI reports a miss
   assert.deepEqual([...snp.provenance.ensemblVariant.releases], [116]);
   assert.deepEqual([...snp.provenance.ensemblSequence.releases], [117]);
   assert.equal(snp.provenance.dbsnp, undefined);
+});
+
+function referenceCheckHarness({ reference = "C", referenceSpan = 1, ensemblSequence, ncbiSequence, ncbiAvailable = true } = {}) {
+  const mapping = {
+    assembly_name: "GRCh38", coord_system: "chromosome", seq_region_name: "1",
+    start: 100, end: 100 + Math.max(referenceSpan, 1) - 1, allele_string: `${reference || "-"}/T`, strand: 1,
+  };
+  const ncbi = {
+    id: "rs42", chromosome: "1", position1: 100, referenceSpan,
+    referenceSequence: reference, reference: reference || "DEL", seqId: "NC_000001.11", assembly: "GRCh38",
+    alternates: ["T"], activeAlternates: ["T"], observedAlleles: [reference || "DEL", "T"],
+  };
+  const h = liveLookupHarness({ variation: { name: "rs42", mappings: [mapping] } });
+  const defaultSeq = `${"A".repeat(20)}${reference || "C"}${"G".repeat(20)}`;
+  const expectedRightEnd = 100 + Math.max(referenceSpan, 1) - 1 + 20;
+  const backup = {
+    seq: ncbiSequence || defaultSeq, seqId: ncbi.seqId, assembly: "GRCh38", chromosome: "1",
+    position1: 100, referenceSpan, leftStart: 80, rightEnd: expectedRightEnd, placement: ncbi,
+  };
+  let fallbackCalls = 0;
+  h.context.fetchNcbiAlleles = async () => {
+    if (!ncbiAvailable) throw Object.assign(new Error("unavailable"), { code: "UPSTREAM_UNAVAILABLE" });
+    return ncbi;
+  };
+  h.context.fetchJson = async (url) => {
+    if (url.startsWith("/api/ncbi/placement/")) {
+      if (!ncbiAvailable) throw Object.assign(new Error("unavailable"), { code: "UPSTREAM_UNAVAILABLE" });
+      return ncbi;
+    }
+    if (url.startsWith("/api/ncbi/sequence/")) {
+      fallbackCalls += 1;
+      if (ncbiSequence === null) throw Object.assign(new Error("unavailable"), { code: "UPSTREAM_UNAVAILABLE" });
+      return backup;
+    }
+    if (url.includes("/sequence/region/")) return { seq: ensemblSequence ?? defaultSeq };
+    return { name: "rs42", mappings: [mapping] };
+  };
+  return { ...h, mapping, ncbi, getFallbackCalls: () => fallbackCalls };
+}
+
+test("Ensembl reference is validated for SNVs and deletions", async (t) => {
+  for (const reference of ["C", "AACT"]) {
+    await t.test(reference, async () => {
+      const h = referenceCheckHarness({ reference, referenceSpan: reference.length });
+      const snp = await h.context.fetchSnpFromEnsemblLive("rs42", 20);
+      assert.equal(h.getFallbackCalls(), 0);
+      assert.equal(snp.referenceAllele, reference);
+      assert.equal(snp.flankLeft, "A".repeat(20));
+      assert.equal(snp.flankRight, "G".repeat(20));
+    });
+  }
+  const insertion = referenceCheckHarness({ reference: "", referenceSpan: 0 });
+  const snp = await insertion.context.fetchSnpFromEnsemblLive("rs42", 20);
+  assert.equal(snp.referenceAllele, "DEL");
+  assert.equal(snp.referenceSpan, 0);
+  assert.equal(insertion.getFallbackCalls(), 0);
+});
+
+test("a mismatched Ensembl reference uses a verified NCBI sequence or fails explicitly", async () => {
+  const mismatch = `${"A".repeat(20)}T${"G".repeat(20)}`;
+  const goodBackup = `${"A".repeat(20)}C${"G".repeat(20)}`;
+  const recovered = referenceCheckHarness({ ensemblSequence: mismatch, ncbiSequence: goodBackup });
+  const snp = await recovered.context.fetchSnpFromEnsemblLive("rs42", 20);
+  assert.equal(recovered.getFallbackCalls(), 1);
+  assert.equal(snp.referenceAllele, "C");
+  assert.ok(snp.sourceParts.some((part) => part.key === "sourceNcbiSequenceFallback"));
+
+  const unavailable = referenceCheckHarness({ ensemblSequence: mismatch, ncbiSequence: null });
+  await assert.rejects(unavailable.context.fetchSnpFromEnsemblLive("rs42", 20), { code: "REFERENCE_MISMATCH" });
+  const badBackup = referenceCheckHarness({ ensemblSequence: mismatch, ncbiSequence: mismatch });
+  await assert.rejects(badBackup.context.fetchSnpFromEnsemblLive("rs42", 20), { code: "REFERENCE_MISMATCH" });
+});
+
+test("the Ensembl reference allele is checked when NCBI is unavailable and its orientation is known", async () => {
+  const mismatch = `${"A".repeat(20)}T${"G".repeat(20)}`;
+  const h = referenceCheckHarness({ ensemblSequence: mismatch, ncbiSequence: null, ncbiAvailable: false });
+  await assert.rejects(h.context.fetchSnpFromEnsemblLive("rs42", 20), { code: "REFERENCE_MISMATCH" });
+  assert.equal(h.getFallbackCalls(), 1);
+});
+
+test("an established reference mismatch cannot silently fall back to an offline record", async () => {
+  const { context } = harness(["parseSnpInput", "analysisError"]);
+  context.snpDatabase = { rs42: { id: "rs42", flankLeft: "AAAA", flankRight: "CCCC" } };
+  context.ensureOfflineVariantCatalog = async () => {};
+  context.fetchSnpFromEnsembl = async () => { throw context.analysisError("REFERENCE_MISMATCH"); };
+  await assert.rejects(context.parseSnpInput("rs42", 20), { code: "REFERENCE_MISMATCH" });
+  context.fetchSnpFromEnsembl = async () => { throw context.analysisError("UPSTREAM_UNAVAILABLE"); };
+  const fallback = await context.parseSnpInput("rs42", 20);
+  assert.equal(fallback.usedOfflineFallback, true);
 });
 
 test("same-rsID retries fetch annotations again after unavailable regions, including literature overlays", async (t) => {
@@ -686,6 +776,7 @@ test("only temporary lookup failures offer retry and each error kind has accessi
   for (const [code, retryable, iconClass] of [
     ["UPSTREAM_UNAVAILABLE", true, "status-retryable"],
     ["UPSTREAM_BUSY", true, "status-retryable"],
+    ["REFERENCE_MISMATCH", true, "status-retryable"],
     ["VARIANT_NOT_FOUND", false, "status-not-found"],
   ]) {
     await t.test(code, async () => {
