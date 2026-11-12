@@ -167,6 +167,7 @@
           </dl>
           <div class="meta-detail" id="sourceDetail" hidden>
             <span id="sourceName"></span>
+            <p id="sourceProvenance" hidden></p>
           </div>
           <div class="sequence-box" id="sequenceBox"></div>
         </aside>
@@ -304,9 +305,11 @@
         <dl>
           <div><dt data-i18n="footerVersion">TrakCut version</dt><dd id="footerVersion">—</dd></div>
           <div><dt data-i18n="footerRebase">REBASE catalog date (UTC)</dt><dd id="footerRebase">—</dd></div>
+          <div><dt data-i18n="footerRebaseCount">REBASE catalog records</dt><dd id="footerRebaseCount">—</dd></div>
           <div><dt data-i18n="footerEnsembl">Ensembl reported data release</dt><dd id="footerEnsembl">—</dd></div>
         </dl>
-        <p data-i18n="footerReleaseNote">The Ensembl release is reported by the service and may differ from cached records.</p>
+        <p id="footerReleaseNote" data-i18n="footerReleaseNote" hidden>The Ensembl release is the one reported by the service around retrieval.</p>
+        <p id="footerRebasePinned" hidden></p>
       </footer>
     </main>
 
@@ -349,7 +352,7 @@
       </section>
     </div>
 
-    <script src="app.js?v=0.2.13-20261110-review"></script>
+    <script src="app.js?v=0.2.13-20261112-provenance"></script>
   </body>
 </html>
 

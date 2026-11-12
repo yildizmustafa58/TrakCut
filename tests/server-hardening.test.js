@@ -12,6 +12,8 @@ const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), "trakcut-hardening-"));
 process.env.TRAKCUT_CACHE_DIR = cacheDir;
 process.env.TRAKCUT_REBASE_BASE_URL = "https://catalog.example/rebase/";
 process.env.TRAKCUT_TRUSTED_CLIENT_IP_HEADER = "cf-connecting-ip";
+delete process.env.TRAKCUT_REBASE_PINNED;
+delete process.env.TRAKCUT_NCBI_EMAIL;
 const { fetchText, startServer, stopServer } = require("../server");
 
 function mockHttps(t, responder) {
@@ -40,6 +42,7 @@ function refsnpFixture(rsNumber) {
   const seqId = "NC_000001.11";
   return JSON.stringify({
     refsnp_id: rsNumber,
+    last_update_build_id: "157",
     primary_snapshot_data: {
       placements_with_allele: [{
         is_ptlp: true,
@@ -170,6 +173,7 @@ test("the server hardens catalog refresh and keeps successful variant data reusa
   await t.test("only transient 502/503 responses are retried within the request budget", async (t) => {
     let retryAttempts = 0;
     const upstream = mockHttps(t, (target) => {
+      if (target.pathname === "/info/data") return { body: '{"releases":[116]}' };
       if (target.pathname.endsWith("rs112")) {
         return ++retryAttempts === 1 ? { status: 502 } : { body: '{"name":"rs112","mappings":[]}' };
       }
@@ -184,7 +188,7 @@ test("the server hardens catalog refresh and keeps successful variant data reusa
     assert.equal((await api("rs114")).status, 404);
     await assert.rejects(fetchText("https://catalog.example/elsewhere"), { upstreamStatus: 502 });
     await assert.rejects(fetchText("https://rest.ensembl.org/short-budget", 40), { upstreamStatus: 502 });
-    assert.equal(upstream.mock.callCount(), 6, "long Retry-After, 404, non-data hosts and exhausted budgets are not retried");
+    assert.equal(upstream.mock.callCount(), 7, "only the successful variant acquires release metadata");
   });
 
   await t.test("validated NCBI placements and flank-specific sequences survive beyond ten minutes but expire after 24 hours", async (t) => {
@@ -193,6 +197,7 @@ test("the server hardens catalog refresh and keeps successful variant data reusa
       if (target.hostname === "api.ncbi.nlm.nih.gov") return { body: refsnpFixture("150") };
       assert.equal(target.hostname, "eutils.ncbi.nlm.nih.gov");
       assert.equal(target.searchParams.get("tool"), "TrakCut");
+      assert.equal(target.searchParams.get("email"), "trakcut@trakya.edu.tr");
       const span = Number(target.searchParams.get("seq_stop")) - Number(target.searchParams.get("seq_start")) + 1;
       return { body: `>NC_000001.11\n${"A".repeat(span)}\n` };
     });
@@ -201,6 +206,8 @@ test("the server hardens catalog refresh and keeps successful variant data reusa
     assert.equal(first.status, 200);
     const original = await first.json();
     assert.equal(original.seq.length, 37);
+    assert.equal(original.placement.dbsnpLastUpdateBuildId, "157");
+    assert.equal(original.placement.retrievedAtUtc, new Date().toISOString());
     assert.equal(upstream.mock.callCount(), 2);
     t.mock.timers.tick(11 * 60000);
     assert.deepEqual(await (await sequence(18)).json(), original);
@@ -212,18 +219,34 @@ test("the server hardens catalog refresh and keeps successful variant data reusa
     assert.equal(upstream.mock.callCount(), 5, "expired placement and sequence are both reacquired");
   });
 
-  await t.test("Ensembl release metadata is sanitized and invalid sequences are not cached", async (t) => {
+  await t.test("cached Ensembl records retain the release and times observed when retrieved", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 11 * 60000 });
     let sequenceAttempts = 0;
+    let releases = [116, 115, 116, "wrong", -1];
     mockHttps(t, (target) => {
-      if (target.pathname === "/info/data") return { body: '{"releases":[116,115,116,"wrong",-1]}' };
+      if (target.pathname === "/info/data") return { body: JSON.stringify({ releases }) };
+      if (target.pathname.startsWith("/variation/")) return { body: '{"name":"rs151","mappings":[]}' };
       return { body: ++sequenceAttempts === 1 ? '{"seq":"Z"}' : '{"seq":"AC"}' };
     });
     assert.deepEqual(await (await fetch(`${url}/api/ensembl/info/data`)).json(), { releases: [116, 115] });
     assert.equal((await fetch(`${url}/api/ensembl/info/data?callback=unsafe`)).status, 403);
     const endpoint = `${url}/api/ensembl/sequence/region/human/1:1..2:1`;
     assert.equal((await fetch(endpoint)).status, 502);
-    assert.deepEqual(await (await fetch(endpoint)).json(), { seq: "AC" });
-    assert.deepEqual(await (await fetch(endpoint)).json(), { seq: "AC" });
+    const sequence = await (await fetch(endpoint)).json();
+    assert.deepEqual(sequence, {
+      seq: "AC",
+      trakcutProvenance: {
+        releases: [116, 115],
+        retrievedAtUtc: new Date().toISOString(),
+        releaseReportedAtUtc: new Date().toISOString(),
+      },
+    });
+    t.mock.timers.tick(11 * 60000);
+    releases = [117];
+    const variant = await (await fetch(`${url}/api/ensembl/variation/human/rs151`)).json();
+    assert.deepEqual(variant.trakcutProvenance.releases, [117]);
+    assert.ok(variant.trakcutProvenance.retrievedAtUtc > sequence.trakcutProvenance.retrievedAtUtc);
+    assert.deepEqual(await (await fetch(endpoint)).json(), sequence);
     assert.equal(sequenceAttempts, 2);
   });
 });

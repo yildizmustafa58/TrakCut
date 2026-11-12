@@ -2,7 +2,7 @@
 const http = require("http");
 const https = require("https");
 const tls = require("tls");
-const { X509Certificate } = require("crypto");
+const { createHash, X509Certificate } = require("crypto");
 const { AsyncLocalStorage } = require("async_hooks");
 const net = require("net");
 const fs = require("fs");
@@ -22,6 +22,7 @@ const variantCacheTtlMs = 24 * 60 * 60 * 1000;
 const remoteRetryHosts = new Set(["api.ncbi.nlm.nih.gov", "www.ncbi.nlm.nih.gov", "eutils.ncbi.nlm.nih.gov", "rest.ensembl.org"]);
 const maxRemoteRetryDelayMs = 1500;
 const ncbiEutilsHost = "eutils.ncbi.nlm.nih.gov";
+const defaultNcbiEmail = "trakcut@trakya.edu.tr";
 const ncbiEutilsSpacingMs = 350;
 let nextNcbiEutilsAt = 0;
 const maxApiCacheEntries = 500;
@@ -41,6 +42,7 @@ const productionHost = "trakcut.onrender.com";
 const rebaseRefreshPath = "/api/rebase/refresh";
 const securityTxtPath = "/.well-known/security.txt";
 const bundledEnzymeCachePath = path.join(root, "assets", "rebase-enzymes.json");
+const rebasePinned = process.env.TRAKCUT_REBASE_PINNED === "1";
 const runtimeCacheDir = process.env.TRAKCUT_CACHE_DIR || path.join(root, ".cache");
 const runtimeEnzymeCachePath = path.join(runtimeCacheDir, "rebase-enzymes.json");
 const rebaseIssuerCertificatePath = path.join(root, "assets", "zerossl-ecc-dv-ssl-ca-2.pem");
@@ -80,6 +82,7 @@ let lastEnzymeRefreshAttemptAt = 0;
 let lastEnzymeRefreshSuccessAt = 0;
 let enzymeCacheSource = "REBASE bundled snapshot";
 let enzymeCacheSavedAt = null;
+let enzymeCacheSha256 = null;
 const ncbiCache = new Map();
 const ncbiRawCache = new Map();
 const ncbiPlacementCache = new Map();
@@ -358,6 +361,7 @@ function handleRequest(request, response) {
       version: readAppVersion(),
       publicContact: readContactEmail(process.env.TRAKCUT_PUBLIC_CONTACT),
       hasSecurityContact: Boolean(readSecurityContact()),
+      rebasePinned,
     });
     return;
   }
@@ -748,8 +752,10 @@ function serveRebaseEnzymes(request, response) {
       source: enzymeCacheSource,
       refreshedAt: enzymeCacheSavedAt,
       count: enzymeCache.length,
+      sha256: enzymeCacheSha256,
+      pinned: rebasePinned,
       enzymes: enzymeCache,
-    }, "public, max-age=300");
+    }, rebasePinned ? "no-store" : "public, max-age=300");
   } catch (error) {
     sendApiError(request, response, 502, error, "REBASE catalog", "REBASE kataloğu şu anda alınamıyor.");
   }
@@ -772,12 +778,13 @@ async function refreshEnzymeCatalog() {
 
   lastEnzymeRefreshAttemptAt = now;
   enzymeRefreshPromise = fetchAndCacheEnzymes()
-    .then((freshEnzymes) => {
-      enzymeCache = freshEnzymes;
+    .then(({ enzymes, savedAt }) => {
+      enzymeCache = enzymes;
       enzymeCacheSource = "REBASE HTTPS cache";
-      enzymeCacheSavedAt = new Date().toISOString();
+      enzymeCacheSavedAt = savedAt;
+      enzymeCacheSha256 = hashEnzymeCatalog(enzymes);
       lastEnzymeRefreshSuccessAt = Date.now();
-      return { updated: true, reason: "updated", enzymes: freshEnzymes, refreshedAt: enzymeCacheSavedAt };
+      return { updated: true, reason: "updated", enzymes, refreshedAt: enzymeCacheSavedAt };
     })
     .catch((error) => {
       logServerError("Secure REBASE refresh", error);
@@ -796,6 +803,10 @@ async function refreshEnzymeCatalog() {
 }
 
 async function serveRebaseRefresh(request, response) {
+  if (rebasePinned) {
+    sendJson(request, response, 409, { updated: false, code: "REBASE_PINNED" });
+    return;
+  }
   const refresh = await refreshEnzymeCatalog();
   if (refresh.reason === "cooldown") {
     sendJson(request, response, 429, {
@@ -816,6 +827,8 @@ async function serveRebaseRefresh(request, response) {
     reason: refresh.reason,
     refreshedAt: refresh.refreshedAt || enzymeCacheSavedAt,
     count: enzymeCache?.length || refresh.enzymes?.length || 0,
+    sha256: enzymeCacheSha256,
+    pinned: false,
     enzymes: enzymeCache || refresh.enzymes || [],
   });
 }
@@ -1006,12 +1019,18 @@ async function fetchAndCacheEnzymes() {
   const suppliersByCode = parseSupplierCodes(supplierText);
   const parsed = parseEmbossEnzymes(enzymeText, commercialByName, suppliersByCode);
   if (!parsed.length) throw new Error("REBASE boş bir katalog döndürdü");
-  saveCachedEnzymes(parsed, rebaseUrl);
-  return parsed;
+  const savedAt = new Date().toISOString();
+  saveCachedEnzymes(parsed, rebaseUrl, savedAt);
+  return { enzymes: parsed, savedAt };
+}
+
+function hashEnzymeCatalog(enzymes) {
+  return createHash("sha256").update(JSON.stringify(enzymes)).digest("hex");
 }
 
 function loadCachedEnzymes() {
-  for (const filePath of [runtimeEnzymeCachePath, bundledEnzymeCachePath]) {
+  const catalogPaths = rebasePinned ? [bundledEnzymeCachePath] : [runtimeEnzymeCachePath, bundledEnzymeCachePath];
+  for (const filePath of catalogPaths) {
     try {
       if (!fs.existsSync(filePath)) {
         continue;
@@ -1021,15 +1040,12 @@ function loadCachedEnzymes() {
       if (isRuntimeCache && (parsed.transport !== "https" || !isHttpsUrl(parsed.sourceUrl))) {
         continue;
       }
-      if (Array.isArray(parsed?.enzymes) && parsed.enzymes.length) {
+      const enzymes = Array.isArray(parsed) ? parsed : parsed?.enzymes;
+      if (Array.isArray(enzymes) && enzymes.length) {
         enzymeCacheSource = isRuntimeCache ? "REBASE HTTPS cache" : "REBASE bundled snapshot";
         enzymeCacheSavedAt = parsed.savedAt || null;
-        return parsed.enzymes;
-      }
-      if (Array.isArray(parsed) && parsed.length) {
-        enzymeCacheSource = isRuntimeCache ? "REBASE HTTPS cache" : "REBASE bundled snapshot";
-        enzymeCacheSavedAt = null;
-        return parsed;
+        enzymeCacheSha256 = hashEnzymeCatalog(enzymes);
+        return enzymes;
       }
     } catch {
       // Ignore stale or partial cache files and fall back to the next source.
@@ -1038,13 +1054,13 @@ function loadCachedEnzymes() {
   return null;
 }
 
-function saveCachedEnzymes(enzymes, sourceUrl) {
+function saveCachedEnzymes(enzymes, sourceUrl, savedAt) {
   try {
     fs.mkdirSync(runtimeCacheDir, { recursive: true });
     fs.writeFileSync(
       runtimeEnzymeCachePath,
       JSON.stringify({
-        savedAt: new Date().toISOString(),
+        savedAt,
         source: "REBASE",
         transport: "https",
         sourceUrl,
@@ -1092,9 +1108,10 @@ function getLiveNcbiAlleleModel(rsNumber) {
 }
 
 function getNcbiRefsnpJson(rsNumber) {
-  return cachedRequest(ncbiRawCache, rsNumber,
-    async () => JSON.parse(await fetchText(`${ncbiRefsnpBaseUrl}${rsNumber}`)),
-    ncbiRawCacheTtlMs, maxNcbiRawCacheEntries);
+  return cachedRequest(ncbiRawCache, rsNumber, async () => {
+    const record = JSON.parse(await fetchText(`${ncbiRefsnpBaseUrl}${rsNumber}`));
+    return { ...record, trakcutRetrievedAtUtc: new Date().toISOString() };
+  }, ncbiRawCacheTtlMs, maxNcbiRawCacheEntries);
 }
 
 function getNcbiPrimaryPlacement(rsNumber) {
@@ -1333,6 +1350,18 @@ function isAllowedEnsemblRequest(remotePath, searchParams) {
   return /^\/lookup\/id\/[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$/i.test(remotePath) && searchParams.size === 0;
 }
 
+function getEnsemblReleaseInfo() {
+  const url = `${ensemblBaseUrl}/info/data`;
+  return cachedRequest(ensemblCache, url, async () => {
+    const data = JSON.parse(await fetchText(url, 5000));
+    const releases = Array.isArray(data?.releases)
+      ? [...new Set(data.releases.filter((version) => Number.isInteger(version) && version > 0 && version < 10000))]
+      : [];
+    if (!releases.length) throw new Error("Ensembl data release is unavailable");
+    return { releases: releases.sort((a, b) => b - a), releaseReportedAtUtc: new Date().toISOString() };
+  }, apiCacheTtlMs);
+}
+
 async function serveEnsemblProxy(request, response) {
   try {
     const parsed = new URL(request.url, "http://localhost");
@@ -1347,6 +1376,11 @@ async function serveEnsemblProxy(request, response) {
       response.end(JSON.stringify({ error: "Unsupported Ensembl proxy path" }));
       return;
     }
+    if (remotePath === "/info/data") {
+      const { releases } = await getEnsemblReleaseInfo();
+      sendJson(request, response, 200, { releases }, "public, max-age=300");
+      return;
+    }
 
     if (remotePath.startsWith("/variation/human/") && !parsed.searchParams.has("content-type")) {
       parsed.searchParams.set("content-type", "application/json");
@@ -1357,7 +1391,8 @@ async function serveEnsemblProxy(request, response) {
     const stable = cache !== ensemblCache;
     const ttlMs = stable ? variantCacheTtlMs : apiCacheTtlMs;
     const payload = await cachedRequest(cache, remoteUrl, async () => {
-      const data = JSON.parse(await fetchText(remoteUrl, remotePath === "/info/data" ? 5000 : remoteTimeoutMs));
+      const data = JSON.parse(await fetchText(remoteUrl));
+      const retrievedAtUtc = new Date().toISOString();
       if (remotePath.startsWith("/variation/") && !Array.isArray(data?.mappings) && typeof data?.name !== "string") {
         throw new Error("Ensembl variant response did not contain a variant");
       }
@@ -1368,12 +1403,9 @@ async function serveEnsemblProxy(request, response) {
           throw new Error("Ensembl sequence did not match the requested region");
         }
       }
-      if (remotePath !== "/info/data") return data;
-      const releases = Array.isArray(data?.releases)
-        ? [...new Set(data.releases.filter((version) => Number.isInteger(version) && version > 0 && version < 10000))]
-        : [];
-      if (!releases.length) throw new Error("Ensembl data release is unavailable");
-      return { releases: releases.sort((a, b) => b - a) };
+      if (!stable) return data;
+      const releaseInfo = await getEnsemblReleaseInfo().catch(() => null);
+      return { ...data, trakcutProvenance: { retrievedAtUtc, ...releaseInfo } };
     }, ttlMs);
     sendJson(request, response, 200, payload, stable ? "public, max-age=3600" : "public, max-age=300");
   } catch (error) {
@@ -1497,6 +1529,8 @@ function parseNcbiAlleles(json, snpPageHtml = "", preferredFrequencies = null) {
 
   return {
     id: `rs${json.refsnp_id}`,
+    dbsnpLastUpdateBuildId: /^\d{1,9}$/.test(String(json.last_update_build_id ?? "")) ? String(json.last_update_build_id) : "",
+    retrievedAtUtc: json.trakcutRetrievedAtUtc,
     reference,
     referenceSequence,
     referenceSpan: referenceSequence.length,
@@ -1928,7 +1962,7 @@ async function fetchText(url, timeoutMs = remoteTimeoutMs) {
   }
   if (targetUrl.hostname === ncbiEutilsHost) {
     targetUrl.searchParams.set("tool", "TrakCut");
-    const ncbiEmail = readContactEmail(process.env.TRAKCUT_NCBI_EMAIL);
+    const ncbiEmail = readContactEmail(process.env.TRAKCUT_NCBI_EMAIL ?? defaultNcbiEmail);
     if (ncbiEmail) targetUrl.searchParams.set("email", ncbiEmail);
   }
 

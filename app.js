@@ -219,7 +219,15 @@ let enzymeCatalogState = "local";
 let enzymeCatalogCount = starterEnzymes.length;
 let enzymeCatalogSource = "";
 let enzymeCatalogDate = "";
-const siteData = { version: "", publicContact: "", hasSecurityContact: false, ensemblReleases: [] };
+let enzymeCatalogSha256 = "";
+let enzymeCatalogPinned = false;
+const siteData = { version: "", publicContact: "", hasSecurityContact: false, rebasePinned: false };
+const ANALYSIS_PROVENANCE_COLUMNS = [
+  "catalog_count", "catalog_enzymes_sha256", "catalog_pinned",
+  "dbsnp_last_update_build_id", "refsnp_retrieved_at_utc",
+  "ensembl_variant_reported_releases", "ensembl_variant_retrieved_at_utc", "ensembl_variant_release_reported_at_utc",
+  "ensembl_sequence_reported_releases", "ensembl_sequence_retrieved_at_utc", "ensembl_sequence_release_reported_at_utc",
+];
 let showAllNaturalCandidates = false;
 let batchRunning = false;
 let batchStopRequested = false;
@@ -340,6 +348,8 @@ const translations = {
     noGrch38Match: "{id} için GRCh38 kromozom eşleşmesi bulunamadı",
     singleBaseAllelesMissing: "{id} için analiz edilebilir en az iki alel bulunamadı",
     rebaseError: "REBASE enzim kataloğu alınamadı: {status}",
+    rebasePinned: "Doğrulama için REBASE kataloğu sabitlendi.",
+    rebasePinnedUnavailable: "Sabit REBASE kataloğu yüklenemedi.",
     rebaseFallback: "REBASE geçici olarak alınamadı; hızlı panelle devam ediliyor.",
     enzymeSourceLocal: "Yerel hızlı panel",
     enzymeSourceRebase: "REBASE EMBOSS, {count} enzim",
@@ -461,7 +471,12 @@ const translations = {
     footerVersion: "TrakCut sürümü",
     footerRebase: "REBASE katalog tarihi (UTC)",
     footerEnsembl: "Ensembl’in bildirdiği veri sürümü",
-    footerReleaseNote: "Gösterilen Ensembl sürümü, önbellekteki kayıtların sürümünden farklı olabilir.",
+    footerReleaseNote: "Gösterilen Ensembl sürümü, veri alımına yakın zamanda hizmetin bildirdiği sürümdür.",
+    footerRebaseCount: "REBASE katalog kaydı",
+    sourceDbsnpBuild: "RefSNP son güncelleme derlemesi {build}",
+    sourceEnsemblVariantRelease: "Ensembl varyant kaydı, bildirilen sürüm {release}",
+    sourceEnsemblSequenceRelease: "Ensembl komşu dizisi, bildirilen sürüm {release}",
+    sourceRetrievedAt: "Alınma zamanı {date} (UTC)",
     resultsAria: "Analiz sonuçları",
     downloadCsv: "CSV indir",
     copyLink: "rsID bağlantısını kopyala",
@@ -599,6 +614,8 @@ const translations = {
     noGrch38Match: "No GRCh38 chromosome mapping was found for {id}.",
     singleBaseAllelesMissing: "At least two analyzable alleles were not found for {id}.",
     rebaseError: "REBASE enzyme catalog could not be loaded: {status}",
+    rebasePinned: "The REBASE catalog is pinned for validation.",
+    rebasePinnedUnavailable: "The pinned REBASE catalog could not be loaded.",
     rebaseFallback: "REBASE could not be loaded temporarily; continuing with the fast panel.",
     enzymeSourceLocal: "Local fast panel",
     enzymeSourceRebase: "REBASE EMBOSS, {count} enzymes",
@@ -720,7 +737,12 @@ const translations = {
     footerVersion: "TrakCut version",
     footerRebase: "REBASE catalog date (UTC)",
     footerEnsembl: "Ensembl reported data release",
-    footerReleaseNote: "The Ensembl release is reported by the service and may differ from cached records.",
+    footerReleaseNote: "The Ensembl release is the one reported by the service around retrieval.",
+    footerRebaseCount: "REBASE catalog records",
+    sourceDbsnpBuild: "RefSNP last update build {build}",
+    sourceEnsemblVariantRelease: "Ensembl variant record, reported release {release}",
+    sourceEnsemblSequenceRelease: "Ensembl flanking sequence, reported release {release}",
+    sourceRetrievedAt: "Retrieved {date} (UTC)",
     resultsAria: "Analysis results",
     downloadCsv: "Download CSV",
     copyLink: "Copy rsID link",
@@ -1305,6 +1327,7 @@ function analysisErrorKey(error) {
   if (error?.code === "NO_GRCH38_MATCH") return "noGrch38Match";
   if (error?.code === "ALLELES_UNAVAILABLE") return "singleBaseAllelesMissing";
   if (error?.code === "INVALID_INPUT") return "invalidInput";
+  if (error?.code === "REBASE_PINNED_UNAVAILABLE") return "rebasePinnedUnavailable";
   return "liveDataUnavailable";
 }
 
@@ -1380,6 +1403,19 @@ function resizeSnpInput() {
 }
 
 async function ensureEnzymeCatalog(enzymeSet) {
+  await siteDataReady;
+  if (siteData.rebasePinned || enzymeCatalogPinned) {
+    try {
+      enzymeCatalogPromise ??= loadEnzymeCatalog();
+      await enzymeCatalogPromise;
+      if (!enzymeCatalogPinned) throw new Error("Expected pinned REBASE catalog");
+    } catch {
+      enzymeCatalogPromise = null;
+      throw analysisError("REBASE_PINNED_UNAVAILABLE");
+    }
+    return;
+  }
+
   if (enzymeSet !== "all" || enzymeCatalogState !== "local") {
     return;
   }
@@ -1402,7 +1438,7 @@ async function ensureEnzymeCatalog(enzymeSet) {
 
 async function loadEnzymeCatalog() {
   const revision = enzymeCatalogRevision;
-  const response = await fetch("/api/rebase/enzymes");
+  const response = await fetch("/api/rebase/enzymes", { cache: "no-store" });
   if (!response.ok) {
     throw new Error(t("rebaseError", { status: response.status }));
   }
@@ -1424,13 +1460,15 @@ function applyEnzymeCatalog(data, state) {
   enzymeCatalogSource = typeof data.source === "string" ? data.source : "REBASE/EMBOSS";
   const time = Date.parse(data.refreshedAt);
   enzymeCatalogDate = Number.isFinite(time) ? new Date(time).toISOString() : "";
+  enzymeCatalogSha256 = /^[a-f0-9]{64}$/.test(data.sha256 || "") ? data.sha256 : "";
+  enzymeCatalogPinned = data.pinned === true;
   renderSiteData();
 }
 
 function restoreEnzymeCatalogFromStorage() {
   try {
     const cached = JSON.parse(localStorage.getItem(ENZYME_STORAGE_KEY) || "null");
-    if (!cached?.enzymes?.length) {
+    if (!cached?.enzymes?.length || cached.pinned) {
       return false;
     }
     applyEnzymeCatalog(cached, "rebase-cache");
@@ -1453,6 +1491,11 @@ async function refreshEnzymeCatalogFromServer() {
       headers: { "X-TrakCut-Refresh": "1" },
     });
     const data = await response.json();
+    if (response.status === 409 && data.code === "REBASE_PINNED") {
+      siteData.rebasePinned = true;
+      setStatus(t("rebasePinned"));
+      return;
+    }
     if (response.status === 429) {
       const seconds = Number(response.headers.get("Retry-After"));
       setStatus(t("enzymeUpdateCooldown", { seconds: Number.isFinite(seconds) && seconds > 0 ? seconds : 600 }), "error");
@@ -1478,7 +1521,7 @@ async function refreshEnzymeCatalogFromServer() {
   } catch (error) {
     setStatus(t("enzymeUpdateError", { message: error.message || error }), "error");
   } finally {
-    refreshEnzymesButton.disabled = false;
+    refreshEnzymesButton.disabled = siteData.rebasePinned || enzymeCatalogPinned;
   }
 }
 
@@ -1619,6 +1662,8 @@ function saveEnzymeCatalogToStorage(data) {
         refreshedAt: data.refreshedAt || "",
         source: data.source || "",
         count: data.count || data.enzymes?.length || 0,
+        sha256: data.sha256 || "",
+        pinned: data.pinned === true,
         enzymes: data.enzymes || [],
       }),
     );
@@ -1652,6 +1697,8 @@ function catalogProvenance(enzymeSet) {
     source: enzymeCatalogSource || "TrakCut fast panel",
     date: enzymeCatalogDate,
     count: enzymeCatalogCount,
+    sha256: enzymeCatalogSha256,
+    pinned: enzymeCatalogPinned,
     enzymeSet,
   };
 }
@@ -1668,9 +1715,17 @@ function enzymeSourceText(catalog = catalogProvenance()) {
 
 function renderSiteData() {
   setText("#footerVersion", siteData.version || "—");
-  const date = currentState ? currentState.catalog?.date : enzymeCatalogDate;
+  const catalog = currentState ? currentState.catalog : catalogProvenance();
+  const date = catalog?.date;
+  const pinned = siteData.rebasePinned || enzymeCatalogPinned;
+  const releases = ensemblReportedReleases(currentState?.snp);
   setText("#footerRebase", date ? date.slice(0, 10) : "—");
-  setText("#footerEnsembl", siteData.ensemblReleases.join(" / ") || "—");
+  setText("#footerRebaseCount", date ? catalog.count : "—");
+  setText("#footerRebasePinned", pinned ? t("rebasePinned") : "");
+  setText("#footerEnsembl", releases || "—");
+  document.querySelector("#footerRebasePinned").hidden = !pinned;
+  document.querySelector("#footerReleaseNote").hidden = !releases;
+  if (refreshEnzymesButton && pinned) refreshEnzymesButton.disabled = true;
   setText("#contactBody", t(siteData.publicContact ? "contactBody" : "contactUnavailable"));
   const contact = document.querySelector("#contactEmail");
   if (contact) {
@@ -1684,21 +1739,16 @@ function renderSiteData() {
 }
 
 async function loadSiteData() {
-  await Promise.allSettled([
-    fetchJson("/api/app/info", 6000).then((data) => {
-      siteData.version = /^\d+\.\d+\.\d+(?:[-+][a-z0-9.+-]+)?$/i.test(data?.version) ? data.version : "";
-      siteData.publicContact = /^[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(data?.publicContact)
-        ? data.publicContact : "";
-      siteData.hasSecurityContact = Boolean(siteData.publicContact && data.hasSecurityContact === true);
-      renderSiteData();
-    }),
-    fetchJson(`${ENSEMBL_BASE_URL}/info/data`, 7000).then((data) => {
-      siteData.ensemblReleases = Array.isArray(data?.releases)
-        ? data.releases.filter((release) => Number.isInteger(release) && release > 0)
-        : [];
-      renderSiteData();
-    }),
-  ]);
+  const response = await fetch("/api/app/info", { signal: AbortSignal.timeout(6000) }).catch(() => null);
+  if (!response?.ok) return;
+  const data = await response.json().catch(() => null);
+  if (!data) return;
+  siteData.version = /^\d+\.\d+\.\d+(?:[-+][a-z0-9.+-]+)?$/i.test(data.version) ? data.version : "";
+  siteData.publicContact = /^[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(data.publicContact)
+    ? data.publicContact : "";
+  siteData.hasSecurityContact = Boolean(siteData.publicContact && data.hasSecurityContact === true);
+  siteData.rebasePinned = data.rebasePinned === true;
+  renderSiteData();
 }
 
 function setVariantInLocation(input) {
@@ -1769,7 +1819,23 @@ function downloadCsv(rows, filename) {
   }
 }
 
-function buildAnalysisCsvRows(state, natural, version, releases) {
+function ensemblReportedReleases(snp) {
+  const { ensemblVariant, ensemblSequence } = snp?.provenance || {};
+  return [...new Set([...(ensemblVariant?.releases || []), ...(ensemblSequence?.releases || [])])].join(" / ");
+}
+
+function analysisProvenanceValues(snp, catalog) {
+  const { dbsnp, ensemblVariant, ensemblSequence } = snp?.provenance || {};
+  return [
+    catalog?.count, catalog?.sha256, catalog ? String(Boolean(catalog.pinned)) : "",
+    dbsnp?.build, dbsnp?.retrievedAtUtc,
+    ...[ensemblVariant, ensemblSequence].flatMap((record) => [
+      record?.releases?.join(" / "), record?.retrievedAtUtc, record?.releaseReportedAtUtc,
+    ]),
+  ];
+}
+
+function buildAnalysisCsvRows(state, natural, version) {
   const { snp, catalog, flankSize, maxChanges } = state;
   const rsId = /^rs\d{1,12}$/i.test(state.queryId || "") ? state.queryId : "";
   const rows = [[
@@ -1777,11 +1843,12 @@ function buildAnalysisCsvRows(state, natural, version, releases) {
     "changes", "heuristic_score_out_of_100", "target_fragments_bp", "target_extra_sites",
     "catalog_suppliers", "catalog_caution", "window_bp", "assembly", "requested_flank_bp",
     "max_mismatches", "variant_source", "trakcut_version", "enzyme_set", "catalog_source",
-    "catalog_date_utc", "ensembl_reported_releases",
+    "catalog_date_utc", "ensembl_reported_releases", ...ANALYSIS_PROVENANCE_COLUMNS,
   ]];
   const metadata = [
     snp.assembly || snp.build || "", snp.isCustom ? "" : flankSize, maxChanges, variantSourceText(snp),
-    version, catalog?.enzymeSet, catalog?.source, catalog?.date, releases.join(" / "),
+    version, catalog?.enzymeSet, catalog?.source, catalog?.date, ensemblReportedReleases(snp),
+    ...analysisProvenanceValues(snp, catalog),
   ];
   for (const group of groupNaturalResults(natural, snp)) {
     for (const hit of group.results) {
@@ -1809,7 +1876,7 @@ function downloadAnalysisCsv() {
   if (!currentState) return;
   try {
     const id = /^rs\d{1,12}$/i.test(currentState.queryId) ? currentState.queryId : "custom";
-    const rows = buildAnalysisCsvRows(currentState, displayedNaturalResults(currentState.natural), siteData.version, siteData.ensemblReleases);
+    const rows = buildAnalysisCsvRows(currentState, displayedNaturalResults(currentState.natural), siteData.version);
     if (rows.length > 1) downloadCsv(rows, `trakcut-${id}.csv`);
   } catch {
     setText("#exportStatus", t("csvFailed"));
@@ -1922,9 +1989,11 @@ function downloadBatchCsv() {
     downloadCsv([[
       "rsid", "status", "variant_source", "filtered_natural_groups", "mismatch_groups", "top_candidate",
       "requested_flank_bp", "max_mismatches", "enzyme_set", "catalog_source", "catalog_date_utc", "trakcut_version",
+      ...ANALYSIS_PROVENANCE_COLUMNS,
     ], ...batchRows.map((row) => [
       row.id, row.status, row.snp ? variantSourceText(row.snp) : "", row.natural, row.mismatch, row.candidate,
       row.flankSize, row.maxChanges, row.catalog?.enzymeSet, row.catalog?.source, row.catalog?.date, siteData.version,
+      ...analysisProvenanceValues(row.snp, row.catalog),
     ])], "trakcut-batch.csv");
   } catch {
     setBatchStatus("csvFailed");
@@ -2035,10 +2104,14 @@ async function fetchSnpFromEnsemblLive(rsId, flankSize, onProgress = () => {}) {
     : Math.max(1, mapping.end - mapping.start + 1);
   const leftStart = Math.max(1, preliminaryStart - flankSize);
   const rightEnd = preliminaryStart + Math.max(preliminaryReferenceSpan, 1) - 1 + flankSize;
-  const sequencePromise = fetchText(
+  const sequencePromise = fetchJson(
     `${ENSEMBL_BASE_URL}/sequence/region/human/${mapping.seq_region_name}:${leftStart}..${rightEnd}:1?`,
-    "text/plain",
-  ).then((seq) => ({ seq, leftStart, rightEnd, source: "ensembl" })).catch(async (ensemblError) => {
+  ).then((data) => {
+    if (typeof data?.seq !== "string" || data.seq.length !== rightEnd - leftStart + 1) {
+      throw analysisError("UPSTREAM_UNAVAILABLE");
+    }
+    return { seq: data.seq, leftStart, rightEnd, source: "ensembl", provenance: data.trakcutProvenance };
+  }).catch(async (ensemblError) => {
     try {
       const backup = await fetchJson(`/api/ncbi/sequence/${rsId}?flank=${flankSize}`, 90000);
       const placement = backup?.placement;
@@ -2152,6 +2225,12 @@ async function fetchSnpFromEnsemblLive(rsId, flankSize, onProgress = () => {}) {
     alleleFrequencies: remapAlleleFrequenciesForAnalysis(frequencyModel, analysisAlleles, resolvedNcbi),
     literature,
     sourceParts,
+    provenance: {
+      dbsnp: resolvedNcbi?.retrievedAtUtc
+        ? { build: resolvedNcbi.dbsnpLastUpdateBuildId, retrievedAtUtc: resolvedNcbi.retrievedAtUtc } : undefined,
+      ensemblVariant: variation?.trakcutProvenance,
+      ensemblSequence: sequenceResult.provenance,
+    },
     flankLeft: left,
     flankRight: right,
   };
@@ -2904,40 +2983,6 @@ async function fetchJson(url, timeoutMs = CRITICAL_REMOTE_TIMEOUT_MS) {
   return requestCache.get(cacheKey);
 }
 
-async function fetchText(url, accept) {
-  const cacheKey = `text:${accept || "text/plain"}:${url}`;
-  if (!requestCache.has(cacheKey)) {
-    setBoundedCache(
-      requestCache,
-      cacheKey,
-      fetchWithTimeout(url, {
-        headers: { Accept: accept || "text/plain" },
-      }).then((response) => {
-        if (!response.ok) {
-          throw analysisError(response.status === 429 || response.status === 503 ? "UPSTREAM_BUSY" : "UPSTREAM_UNAVAILABLE");
-        }
-        return response.text().then((text) => {
-          const contentType = response.headers.get("content-type") || "";
-          if (contentType.includes("application/json") || text.trim().startsWith("{")) {
-            try {
-              const payload = JSON.parse(text);
-              return String(payload.seq || payload.sequence || text);
-            } catch {
-              return text;
-            }
-          }
-          return text;
-        });
-      }).catch((error) => {
-        requestCache.delete(cacheKey);
-        throw error;
-      }),
-    );
-  }
-
-  return requestCache.get(cacheKey);
-}
-
 function setStatus(message, tone = "") {
   statusLine.setAttribute("role", tone === "error" ? "alert" : "status");
   statusLine.setAttribute("aria-live", tone === "error" ? "assertive" : "polite");
@@ -2977,6 +3022,9 @@ function resetAnalysisView() {
   document.querySelector("#literatureName").title = "";
   document.querySelector("#contextLength").textContent = "";
   document.querySelector("#sourceName").textContent = "";
+  const sourceProvenance = document.querySelector("#sourceProvenance");
+  sourceProvenance.textContent = "";
+  sourceProvenance.hidden = true;
   document.querySelector("#sourceDetail").hidden = true;
   document.querySelector("#sourceToggle").textContent = t("detail");
   document.querySelector("#sourceToggle").setAttribute("aria-expanded", "false");
@@ -3742,6 +3790,9 @@ function renderSnp(snp) {
   document.querySelector("#literatureName").title = literatureTitle(snp.literature);
   document.querySelector("#contextLength").textContent = t("sequenceContext", { count: referenceSequenceLength(snp) });
   document.querySelector("#sourceName").textContent = variantSourceText(snp);
+  const sourceProvenance = document.querySelector("#sourceProvenance");
+  sourceProvenance.textContent = variantProvenanceText(snp);
+  sourceProvenance.hidden = !sourceProvenance.textContent;
   document.querySelector("#sourceDetail").hidden = true;
   document.querySelector("#sourceToggle").textContent = t("detail");
   document.querySelector("#sequenceBox").innerHTML = `${escapeHtml(snp.flankLeft)}<span class="base-snp">[${(snp.displayAlleles || snp.alleles).map(escapeHtml).join("/")}]</span>${escapeHtml(snp.flankRight)}`;
@@ -3804,6 +3855,17 @@ function variantSourceText(snp) {
       ? `; ${t("sourceRegion", { label: regionLabel(snp.region), detail: regionDetail(snp.region) })}` : "",
   }).replace(/;\s*$/, "")).join("; ") || snp.source || t("localExample");
   return snp.usedOfflineFallback ? `${source}; ${t("liveSourceUnavailable")}` : source;
+}
+
+function variantProvenanceText(snp) {
+  const { dbsnp, ensemblVariant, ensemblSequence } = snp.provenance || {};
+  return [
+    [dbsnp, "sourceDbsnpBuild", { build: dbsnp?.build || "—" }],
+    [ensemblVariant, "sourceEnsemblVariantRelease", { release: ensemblVariant?.releases?.join(" / ") || "—" }],
+    [ensemblSequence, "sourceEnsemblSequenceRelease", { release: ensemblSequence?.releases?.join(" / ") || "—" }],
+  ].filter(([record]) => record?.retrievedAtUtc).map(([record, key, params]) => (
+    `${t(key, params)}. ${t("sourceRetrievedAt", { date: record.retrievedAtUtc })}.`
+  )).join(" ");
 }
 
 function geneDisplayText(snp) {
@@ -4695,8 +4757,8 @@ function initializeFromUrl() {
 }
 
 applyLanguage();
+const siteDataReady = loadSiteData();
 window.setTimeout(() => refreshEnzymeCatalogInBackground(), 350);
-window.setTimeout(() => { void loadSiteData(); }, 500);
 initializeFromUrl();
 document.fonts?.ready.then(() => { if (currentState) drawGel(currentState); });
 

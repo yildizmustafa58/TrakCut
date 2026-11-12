@@ -31,6 +31,8 @@ function harness(extra = {}) {
     batchRunning: false,
     batchStopRequested: false,
     batchRows: [],
+    siteData: { version: "0.2.13", rebasePinned: false },
+    enzymeCatalogPinned: false,
     submitButton: { disabled: false },
     getSelectedFlankSize: () => 30,
     ensureEnzymeCatalog: async () => {},
@@ -47,13 +49,15 @@ function harness(extra = {}) {
     ...extra,
   };
   const context = vm.createContext(state);
-  vm.runInContext([
+  const columns = /const ANALYSIS_PROVENANCE_COLUMNS = \[[\s\S]*?\];/.exec(source)[0];
+  vm.runInContext([columns, ...[
     "analysisError", "analysisErrorKey", "normalizeSnpInput", "parseBatchInput",
     "runBatchAnalysis", "setVariantInLocation", "shareableVariantUrl", "csvCell",
     "catalogCautionKey", "isPrimaryCandidate", "displayedNaturalResults",
     "supplierEntries", "supplierListText", "mergeCatalogSuppliers",
     "refreshEnzymeCatalogFromServer",
-  ].map(appFunction).join("\n"), context);
+    "buildAnalysisCsvRows", "ensemblReportedReleases", "analysisProvenanceValues", "downloadBatchCsv",
+  ].map(appFunction)].join("\n"), context);
   return { context, nodes };
 }
 
@@ -151,6 +155,41 @@ test("stop after current keeps the completed row and sends no further variant re
   assert.deepEqual(lookups, ["rs1"]);
   assert.equal(context.batchRows.length, 1);
   assert.equal(context.lastStatus.key, "batchStopped");
+});
+
+test("single and batch exports preserve the analyzed records' provenance", () => {
+  let batchCsv;
+  const { context } = harness({
+    variantSourceText: () => "provider",
+    groupNaturalResults: () => [{ enzymeNames: ["TestI"], results: [{
+      motif: "GAATTC", allele: "A", position: 1, fragments: [3, 3],
+    }] }],
+    downloadCsv: (rows) => { batchCsv = rows; },
+  });
+  const retrievedAtUtc = "2026-11-12T11:00:00.000Z";
+  const snp = { provenance: {
+    dbsnp: { build: "157", retrievedAtUtc },
+    ensemblVariant: { releases: [116], retrievedAtUtc },
+    ensemblSequence: { releases: [117], retrievedAtUtc, releaseReportedAtUtc: retrievedAtUtc },
+  } };
+  const catalog = { pinned: true, count: 722, sha256: "f".repeat(64) };
+  const rows = context.buildAnalysisCsvRows({ snp, catalog, prioritized: [] }, [], "0.2.13");
+  context.batchRows = [{ id: "rs42", snp, catalog }, { id: "rs43", catalog }];
+  context.downloadBatchCsv();
+  const dataRow = (table, index) => Object.fromEntries(table[0].map((name, col) => [name, table[index][col]]));
+  for (const table of [rows, batchCsv]) {
+    assert.equal(table[0].length, table[1].length);
+    const record = dataRow(table, 1);
+    assert.equal(record.dbsnp_last_update_build_id, "157");
+    assert.equal(record.ensembl_variant_reported_releases, "116");
+    assert.equal(record.ensembl_sequence_reported_releases, "117");
+    assert.equal(record.ensembl_sequence_release_reported_at_utc, retrievedAtUtc);
+    assert.equal(record.catalog_count, 722);
+    assert.equal(record.catalog_enzymes_sha256, catalog.sha256);
+    assert.equal(record.catalog_pinned, "true");
+  }
+  assert.equal(dataRow(batchCsv, 2).dbsnp_last_update_build_id, undefined);
+  assert.equal(dataRow(batchCsv, 2).ensembl_sequence_reported_releases, undefined);
 });
 
 test("the manual REBASE button uses POST and preserves the catalog on shared cooldown", async () => {

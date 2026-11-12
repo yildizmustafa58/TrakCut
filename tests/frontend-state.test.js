@@ -73,6 +73,9 @@ function harness(extraFunctions = []) {
     analysisRequestId: 0,
     analysisStatus: { key: "ready", params: {}, tone: "" },
     batchRunning: false,
+    siteData: { rebasePinned: false },
+    siteDataReady: Promise.resolve(),
+    enzymeCatalogPinned: false,
     showAllNaturalCandidates: false,
     submitCompletionTimer: undefined,
     submitButton: element(),
@@ -411,6 +414,18 @@ test("a late catalog fallback does not overwrite a newer invalid query or succes
   }
 });
 
+test("validation mode rejects an unavailable pinned catalog even for the fast panel", async () => {
+  const { context } = harness(["ensureEnzymeCatalog", "analysisError"]);
+  context.siteData.rebasePinned = true;
+  context.enzymeCatalogPromise = null;
+  context.restoreEnzymeCatalogFromStorage = () => assert.fail("validation must ignore browser storage");
+  context.loadEnzymeCatalog = async () => { throw new Error("catalog unavailable"); };
+  await assert.rejects(context.ensureEnzymeCatalog("common"), { code: "REBASE_PINNED_UNAVAILABLE" });
+  assert.equal(context.enzymeCatalogPromise, null);
+  context.loadEnzymeCatalog = async () => { context.enzymeCatalogPinned = true; };
+  await context.ensureEnzymeCatalog("common");
+});
+
 function liveLookupHarness({ ncbiError = "VARIANT_NOT_FOUND", variation, variationError } = {}) {
   const h = harness(["fetchSnpFromEnsemblLive", "analysisError"]);
   Object.assign(h.context, {
@@ -422,12 +437,17 @@ function liveLookupHarness({ ncbiError = "VARIANT_NOT_FOUND", variation, variati
     fetchNcbiAlleles: async () => { throw Object.assign(new Error(ncbiError), { code: ncbiError }); },
     fetchJson: async (url) => {
       if (url.startsWith("/api/ncbi/placement/")) throw Object.assign(new Error(ncbiError), { code: ncbiError });
+      if (url.includes("/sequence/")) {
+        return {
+          seq: `${"A".repeat(20)}C${"G".repeat(20)}`,
+          trakcutProvenance: { releases: [117], retrievedAtUtc: "2026-11-12T11:00:00.000Z" },
+        };
+      }
       if (variationError) throw Object.assign(new Error(variationError), { code: variationError });
       return variation;
     },
     chooseBestMapping: (mappings) => mappings.find((mapping) => mapping.assembly_name === "GRCh38") || null,
     mappingFromNcbi: () => null,
-    fetchText: async () => `${"A".repeat(20)}C${"G".repeat(20)}`,
     fetchGeneName: async () => "TESTGENE",
     fetchPubMedLiterature: async () => null,
     fetchFunctionalRegion: async () => ({ tone: "coding", detailKey: "codingDetail", detailParams: { feature: "TESTGENE" } }),
@@ -462,6 +482,7 @@ test("live lookup distinguishes confirmed absence, total network failure and ser
 test("a successful Ensembl placement remains analyzable when NCBI reports a missing record", async () => {
   const { context } = liveLookupHarness({ variation: {
     name: "rs42",
+    trakcutProvenance: { releases: [116], retrievedAtUtc: "2026-11-12T10:00:00.000Z" },
     mappings: [{ assembly_name: "GRCh38", seq_region_name: "1", start: 100, end: 100, allele_string: "C/T" }],
   } });
   const snp = await context.fetchSnpFromEnsemblLive("rs42", 20);
@@ -470,6 +491,9 @@ test("a successful Ensembl placement remains analyzable when NCBI reports a miss
   assert.equal(snp.flankLeft, "A".repeat(20));
   assert.equal(snp.flankRight, "G".repeat(20));
   assert.equal(snp.region.tone, "coding");
+  assert.deepEqual([...snp.provenance.ensemblVariant.releases], [116]);
+  assert.deepEqual([...snp.provenance.ensemblSequence.releases], [117]);
+  assert.equal(snp.provenance.dbsnp, undefined);
 });
 
 test("same-rsID retries fetch annotations again after unavailable regions, including literature overlays", async (t) => {
