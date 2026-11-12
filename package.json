@@ -2,6 +2,7 @@
   "name": "trakcut",
   "version": "0.2.13",
   "description": "TrakCut SNP-RFLP design platform.",
+  "homepage": "https://trakcut.onrender.com/",
   "private": true,
   "license": "UNLICENSED",
   "author": {
@@ -19,6 +20,9 @@
     "test": "node --test",
     "desktop": "electron .",
     "dist": "electron-builder --win nsis --publish never",
+    "dist:linux": "electron-builder --linux AppImage deb --publish never",
+    "dist:mac": "electron-builder --mac dmg --publish never",
+    "dist:mac:test": "electron-builder --mac dmg --publish never -c.mac.forceCodeSigning=false",
     "postdist": "node scripts/create-provenance.cjs --require-installer",
     "provenance": "node scripts/create-provenance.cjs"
   },
@@ -55,6 +59,21 @@
       "target": "nsis",
       "icon": "assets/trackcut.ico",
       "legalTrademarks": "TrakCut is developed and maintained by Mustafa Yildiz."
+    },
+    "linux": {
+      "target": ["AppImage", "deb"],
+      "artifactName": "TrakCut-${version}-linux-${arch}.${ext}",
+      "icon": "assets/favicon.svg",
+      "category": "Science",
+      "maintainer": "YıldızLab <trakcut@trakya.edu.tr>",
+      "vendor": "YıldızLab",
+      "forceCodeSigning": false
+    },
+    "mac": {
+      "target": ["dmg"],
+      "artifactName": "TrakCut-${version}-mac-${arch}.${ext}",
+      "icon": "assets/favicon.svg",
+      "category": "public.app-category.education"
     },
     "nsis": {
       "oneClick": false,

@@ -83,6 +83,7 @@ let lastEnzymeRefreshSuccessAt = 0;
 let enzymeCacheSource = "REBASE bundled snapshot";
 let enzymeCacheSavedAt = null;
 let enzymeCacheSha256 = null;
+let desktopPlatform = "";
 const ncbiCache = new Map();
 const ncbiRawCache = new Map();
 const ncbiPlacementCache = new Map();
@@ -836,7 +837,7 @@ async function serveRebaseRefresh(request, response) {
 async function serveAppUpdateCheck(request, response) {
   try {
     const currentVersion = readAppVersion();
-    const manifestUrl = readUpdateManifestUrl();
+    const manifestUrl = desktopPlatform && desktopPlatform !== "win32" ? "" : readUpdateManifestUrl();
     if (!manifestUrl) {
       response.writeHead(200, {
         ...securityHeaders,
@@ -2169,6 +2170,7 @@ function startServer(options = {}) {
     });
   }
 
+  desktopPlatform = options.desktopPlatform || "";
   return new Promise((resolve, reject) => {
     const onError = (error) => {
       server.off("listening", onListening);

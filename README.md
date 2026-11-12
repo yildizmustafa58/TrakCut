@@ -80,6 +80,8 @@ http://127.0.0.1:4173/index.html
 
 ## Desktop Build
 
+For Linux and macOS desktop packages, installation steps, and the manually started GitHub Actions build, see [Linux ve macOS kurulum yönergeleri](deploy/desktop/README.md).
+
 ```bash
 npm install
 npm run dist

@@ -1,10 +1,10 @@
 // Copyright (c) 2026 Mustafa Yildiz. All rights reserved. See LICENSE.
 const path = require("path");
 const { app, BrowserWindow, Menu, dialog, shell } = require("electron");
-const { startServer, stopServer } = require("../server");
 
 let mainWindow;
 let serverInfo;
+let applicationServer;
 const allowedExternalHosts = new Set([
   "www.ncbi.nlm.nih.gov",
   "pubmed.ncbi.nlm.nih.gov",
@@ -36,8 +36,15 @@ function isInternalAppUrl(url) {
 }
 
 async function createWindow() {
-  process.env.TRAKCUT_CACHE_DIR = path.join(app.getPath("userData"), "cache");
-  serverInfo = await startServer({ host: "127.0.0.1", port: 0 });
+  if (!applicationServer) {
+    process.env.TRAKCUT_CACHE_DIR = path.join(app.getPath("userData"), "cache");
+    applicationServer = require("../server");
+  }
+  serverInfo = await applicationServer.startServer({
+    host: "127.0.0.1",
+    port: 0,
+    desktopPlatform: process.platform,
+  });
 
   mainWindow = new BrowserWindow({
     width: 1420,
@@ -115,6 +122,21 @@ function installApplicationMenu() {
     },
   ];
 
+  if (process.platform === "darwin") {
+    template.unshift({
+      label: "TrakCut",
+      submenu: [
+        { label: "About TrakCut", click: () => openAboutPanel() },
+        { type: "separator" },
+        { role: "hide" },
+        { role: "hideOthers" },
+        { role: "unhide" },
+        { type: "separator" },
+        { role: "quit" },
+      ],
+    });
+  }
+
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
@@ -162,9 +184,8 @@ app.on("before-quit", (event) => {
   }
 
   event.preventDefault();
-  const info = serverInfo;
   serverInfo = null;
-  stopServer()
+  applicationServer.stopServer()
     .catch(() => undefined)
     .finally(() => {
       serverInfo = null;
