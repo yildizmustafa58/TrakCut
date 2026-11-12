@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.2.13-0f766e">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.3.0-0f766e">
   <img alt="Node" src="https://img.shields.io/badge/node-%3E%3D24-2563eb">
   <img alt="Electron" src="https://img.shields.io/badge/desktop-Electron-7c3aed">
   <img alt="Publisher" src="https://img.shields.io/badge/publisher-Y%C4%B1ld%C4%B1zLab-f97316">
@@ -61,6 +61,8 @@ The default commercial filter also excludes motifs of one or two bases and a con
 
 The single-analysis CSV respects the active natural filter and scan depth and expands natural groups by allele and motif position. It includes the assembly (when known), scan settings, source, and catalog date without exporting a user's raw custom sequence. Share links contain only a public rsID. Batch rows identify offline fallback and failed queries separately; the batch stops rather than sending remaining IDs after a reported provider rate limit.
 
+For validation, each batch reports the number processed, excluded after a reference mismatch, using the placement-checked NCBI sequence fallback, using that fallback after an Ensembl reference mismatch, and using an offline variant record. A mismatch recovered by NCBI is not an exclusion. The NCBI count describes the sequence used, including cached results; it is not a count of network requests. Interrupted or unsent IDs are not counted as exclusions. The complete batch CSV records the sequence source, fallback reason and stable error code for each row, as well as the UTC batch start and full-batch totals. The separate exclusions CSV contains only failed rows with their explanation and preserves the same totals. Save the complete CSV for every run: batches contain at most 10 unique IDs, so a larger cohort requires multiple batches; reconcile duplicates and interrupted queries when combining them. These records do not by themselves establish results for an unperformed validation run.
+
 The footer lists the TrakCut version, the REBASE snapshot date and record count, and any Ensembl releases recorded for the displayed analysis. The result's source details and the CSV exports include the RefSNP record's last update build and the available Ensembl releases and retrieval times. The exports distinguish Ensembl's variant and sequence responses and include the time at which its REST server reported the releases. [Ensembl's release endpoint](https://rest.ensembl.org/documentation/info/data) reports server-level metadata. It can list several releases. Cached provider responses retain the metadata captured when they were retrieved.
 
 Roboto and Roboto Mono are distributed under their separate SIL Open Font License files in `assets/fonts/`. Sources, subsets and file hashes are recorded in `assets/fonts/manifest.json`. The logo and software copyright remain separate from these third-party font licenses.
@@ -97,7 +99,7 @@ Electron 42.11.16 addresses [GHSA-jr5w-w6x2-84p9](https://github.com/electron/el
 The Windows installer is written to:
 
 ```text
-release/TrakCut-Setup-0.2.13.exe
+release/TrakCut-Setup-0.3.0.exe
 ```
 
 ## GitHub + Render Deployment
@@ -193,14 +195,14 @@ In the interface, use the refresh icon beside the enzyme set selector. Catalog G
 
 The desktop app can check a GitHub-hosted manifest from `About > Check for updates`.
 
-1. Create a GitHub Release such as `v0.2.13`.
-2. Upload the signed `release/TrakCut-Setup-0.2.13.exe` to that release.
+1. Create a GitHub Release such as `v0.3.0`.
+2. Upload the signed `release/TrakCut-Setup-0.3.0.exe` to that release.
 3. Copy `latest.example.json` to `latest.json`.
-4. Keep the manifest at `main/latest.json` in the `yildizmustafa58/TrakCut` repository. Its download and release page must both point to the matching `v0.2.13` release and `TrakCut-Setup-0.2.13.exe` installer; the checker rejects mismatched versions and filenames.
+4. Keep the manifest at `main/latest.json` in the `yildizmustafa58/TrakCut` repository. Its download and release page must both point to the matching `v0.3.0` release and `TrakCut-Setup-0.3.0.exe` installer; the checker rejects mismatched versions and filenames.
 5. Calculate the installer checksum and place its 64-character SHA-256 hex value in `sha256`:
 
 ```powershell
-Get-FileHash .\release\TrakCut-Setup-0.2.13.exe -Algorithm SHA256
+Get-FileHash .\release\TrakCut-Setup-0.3.0.exe -Algorithm SHA256
 ```
 
 6. Put the raw GitHub URL of `latest.json` into `package.json` under:
@@ -222,7 +224,7 @@ Run `npm run provenance` to create a uniquely named JSON record under `release/`
 For optional HMAC authentication, set `TRAKCUT_PROVENANCE_HMAC_KEY` to the base64 encoding of at least 32 cryptographically random bytes from your secret store. Keep this key outside the repository and application. Verify a saved record with:
 
 ```text
-npm run provenance -- --verify "release/TrakCut-Provenance-0.2.13-<record-id>.json"
+npm run provenance -- --verify "release/TrakCut-Provenance-0.3.0-<record-id>.json"
 ```
 
 The HMAC authenticates the recorded JSON to a holder of the same secret; it is not a public-key signature, an independent timestamp, or proof of authorship. The recorded UTC time is supplied by the build computer. Independent timestamping, DOI publication, signed Git commits, and formal registration are separate actions and are not performed by this script. Institutional or contractual rights must be established separately; the [official Turkish copyright office guidance](https://telifhaklari.ktb.gov.tr/TR-332392/istege-bagli-kayit-tescil-islemi-nedir.html) describes optional registration as a declarative record, not a grant of rights.

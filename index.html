@@ -19,7 +19,7 @@
     <meta name="copyright" content="Copyright © 2026 Mustafa Yildiz. All rights reserved." />
     <meta name="application-owner" content="TrakCut is developed and maintained by Mustafa Yildiz, YıldızLab." />
     <title>TrakCut | SNP-RFLP Design Platform</title>
-    <link rel="stylesheet" href="styles.css?v=0.2.13-20261110-settings" />
+    <link rel="stylesheet" href="styles.css?v=0.3.0-20261110-settings" />
   </head>
   <body>
     <main class="app-shell">
@@ -110,9 +110,11 @@
             <button class="secondary-action" id="runBatch" type="submit" data-i18n="batchRun">Run batch</button>
             <button class="secondary-action ghost" id="stopBatch" type="button" data-i18n="batchStop" hidden>Stop after current variant</button>
             <button class="secondary-action ghost" id="downloadBatch" type="button" data-i18n="downloadCsv" hidden>Download CSV</button>
+            <button class="secondary-action ghost" id="downloadBatchExcluded" type="button" data-i18n="batchDownloadExcluded" hidden>Download exclusions</button>
           </div>
         </form>
         <p id="batchStatus" class="action-status" role="status" aria-live="polite"></p>
+        <p id="batchSummary" class="action-status" hidden></p>
         <div class="batch-table-wrap" id="batchTableWrap" hidden>
           <table class="batch-table" aria-label="Batch results">
             <thead><tr>
@@ -352,7 +354,7 @@
       </section>
     </div>
 
-    <script src="app.js?v=0.2.13-20261112-reference-check"></script>
+    <script src="app.js?v=0.3.0-20261112-validation"></script>
   </body>
 </html>
 

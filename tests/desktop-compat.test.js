@@ -9,7 +9,7 @@ test("Electron sets its writable cache directory before loading the server", asy
   const events = new EventEmitter();
   const app = Object.assign(events, {
     getPath: () => path.join("user", "TrakCut"),
-    getVersion: () => "0.2.13",
+    getVersion: () => "0.3.0",
     setName() {},
     setAboutPanelOptions() {},
     whenReady: () => Promise.resolve(),

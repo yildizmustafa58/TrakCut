@@ -227,11 +227,14 @@ const ANALYSIS_PROVENANCE_COLUMNS = [
   "dbsnp_last_update_build_id", "refsnp_retrieved_at_utc",
   "ensembl_variant_reported_releases", "ensembl_variant_retrieved_at_utc", "ensembl_variant_release_reported_at_utc",
   "ensembl_sequence_reported_releases", "ensembl_sequence_retrieved_at_utc", "ensembl_sequence_release_reported_at_utc",
+  "sequence_source", "ncbi_sequence_fallback", "ncbi_fallback_reason",
 ];
 let showAllNaturalCandidates = false;
 let batchRunning = false;
 let batchStopRequested = false;
 let batchRows = [];
+let batchRequestedCount = 0;
+let batchStartedAtUtc = "";
 let batchStatus = null;
 let selectedDesign = null;
 let currentLanguage = getInitialLanguage();
@@ -501,6 +504,8 @@ const translations = {
     batchInput: "rsID listesi",
     batchRun: "Toplu analizi başlat",
     batchStop: "Bu varyanttan sonra durdur",
+    batchDownloadExcluded: "Dışlananları indir",
+    batchSummary: "İşlenen: {processed}/{requested} · Referans uyuşmazlığı nedeniyle dışlanan: {excluded} · NCBI yedek dizisi kullanılan: {fallback} (uyuşmazlık sonrası: {recovered}) · Çevrimdışı varyant kaydı: {offline}",
     batchResult: "Sonuç / kaynak",
     batchNatural: "Doğal gruplar",
     batchMismatch: "Baz değişimi grupları",
@@ -513,7 +518,7 @@ const translations = {
     batchStopped: "Durduruldu; {done}/{total} varyant işlendi.",
     batchProviderBusy: "Veri servisi yoğun. Kalan sorgular gönderilmedi; daha sonra tekrar deneyin.",
     batchComplete: "Analiz tamamlandı",
-    batchOffline: "Çevrimdışı katalog kullanıldı",
+    batchOffline: "Çevrimdışı varyant kaydı kullanıldı",
     urlTrimmed: "URL girdisi maksimum {count} karaktere kısaltıldı.",
   },
   en: {
@@ -768,6 +773,8 @@ const translations = {
     batchInput: "rsID list",
     batchRun: "Run batch",
     batchStop: "Stop after current variant",
+    batchDownloadExcluded: "Download exclusions",
+    batchSummary: "Processed: {processed}/{requested} · Excluded due to reference mismatch: {excluded} · NCBI fallback sequence used: {fallback} (after mismatch: {recovered}) · Offline variant record: {offline}",
     batchResult: "Result / source",
     batchNatural: "Natural groups",
     batchMismatch: "Mismatch groups",
@@ -780,7 +787,7 @@ const translations = {
     batchStopped: "Stopped after {done}/{total} variants.",
     batchProviderBusy: "The data service is busy. Remaining queries were not sent; try again later.",
     batchComplete: "Analysis complete",
-    batchOffline: "Used the offline catalog",
+    batchOffline: "Used an offline variant record",
     urlTrimmed: "URL input was shortened to {count} characters.",
   },
 };
@@ -1025,6 +1032,7 @@ document.querySelector("#stopBatch")?.addEventListener("click", () => {
   setBatchStatus("batchStopping");
 });
 document.querySelector("#downloadBatch")?.addEventListener("click", downloadBatchCsv);
+document.querySelector("#downloadBatchExcluded")?.addEventListener("click", downloadBatchExcludedCsv);
 
 document.querySelector("#featuredCandidate")?.addEventListener("click", (event) => {
   if (!event.target.closest("[data-preview-candidate]") || !currentState) return;
@@ -1835,6 +1843,8 @@ function analysisProvenanceValues(snp, catalog) {
     ...[ensemblVariant, ensemblSequence].flatMap((record) => [
       record?.releases?.join(" / "), record?.retrievedAtUtc, record?.releaseReportedAtUtc,
     ]),
+    snp?.sequenceSource, snp?.sequenceSource ? String(snp.sequenceSource === "ncbi") : "",
+    snp?.sequenceSource === "ncbi" ? snp.sequenceFallbackReason || "" : "",
   ];
 }
 
@@ -1901,8 +1911,29 @@ function setBatchStatus(key, params = {}) {
   renderBatch();
 }
 
+function isBatchExcluded(row) {
+  return Boolean(row.status) && !["batchComplete", "batchOffline"].includes(row.status);
+}
+
+function summarizeBatch(rows, requested) {
+  return {
+    requested: Math.max(requested || 0, rows.length),
+    processed: rows.length,
+    excluded: rows.filter((row) => isBatchExcluded(row) && row.errorCode === "REFERENCE_MISMATCH").length,
+    fallback: rows.filter((row) => row.snp?.sequenceSource === "ncbi").length,
+    recovered: rows.filter((row) => row.snp?.sequenceSource === "ncbi" &&
+      row.snp.sequenceFallbackReason === "REFERENCE_MISMATCH").length,
+    offline: rows.filter((row) => row.snp?.sequenceSource === "offline").length,
+  };
+}
+
 function renderBatch() {
   setText("#batchStatus", batchStatus ? t(batchStatus.key, batchStatus.params) : "");
+  const summary = document.querySelector("#batchSummary");
+  if (summary) {
+    summary.hidden = !batchRows.length;
+    summary.textContent = batchRows.length ? t("batchSummary", summarizeBatch(batchRows, batchRequestedCount)) : "";
+  }
   const body = document.querySelector("#batchResults");
   if (body) {
     body.innerHTML = batchRows.map((row) => `<tr>
@@ -1916,6 +1947,8 @@ function renderBatch() {
   if (table) table.hidden = !batchRows.length;
   const exportButton = document.querySelector("#downloadBatch");
   if (exportButton) exportButton.hidden = batchRunning || !batchRows.length;
+  const excludedButton = document.querySelector("#downloadBatchExcluded");
+  if (excludedButton) excludedButton.hidden = batchRunning || !batchRows.some(isBatchExcluded);
   const stopButton = document.querySelector("#stopBatch");
   if (stopButton) {
     stopButton.hidden = !batchRunning;
@@ -1939,6 +1972,8 @@ async function runBatchAnalysis() {
   batchRunning = true;
   batchStopRequested = false;
   batchRows = [];
+  batchRequestedCount = ids.length;
+  batchStartedAtUtc = new Date().toISOString();
   runButton.disabled = true;
   submitButton.disabled = true;
   const total = ids.length;
@@ -1951,8 +1986,9 @@ async function runBatchAnalysis() {
     for (const id of ids) {
       if (batchStopRequested) break;
       setBatchStatus("batchProgress", { id, done: batchRows.length, total });
+      let snp;
       try {
-        const snp = await parseSnpInput(id, flankSize);
+        snp = await parseSnpInput(id, flankSize);
         const natural = findNaturalRflp(snp, activeEnzymes);
         const engineered = findEngineeredCuts(snp, activeEnzymes, maxChanges);
         const prioritized = buildPrioritizedDesigns(natural, engineered, maxChanges, activeEnzymes);
@@ -1966,7 +2002,8 @@ async function runBatchAnalysis() {
         providerBusy = snp.usedOfflineFallback && ["UPSTREAM_BUSY", "RATE_LIMITED"].includes(snp.fallbackReason);
       } catch (error) {
         const status = analysisErrorKey(error);
-        batchRows.push({ id, status, catalog, flankSize, maxChanges });
+        const errorCode = /^[A-Z][A-Z0-9_]{0,63}$/.test(error?.code || "") ? error.code : "UNKNOWN_ERROR";
+        batchRows.push({ id, snp, status, errorCode, catalog, flankSize, maxChanges });
         providerBusy = status === "upstreamBusy";
       }
       renderBatch();
@@ -1986,18 +2023,38 @@ async function runBatchAnalysis() {
   }
 }
 
-function downloadBatchCsv() {
-  if (!batchRows.length || batchRunning) return;
-  try {
-    downloadCsv([[
+function buildBatchCsvRows(rows, summary) {
+  return [[
       "rsid", "status", "variant_source", "filtered_natural_groups", "mismatch_groups", "top_candidate",
       "requested_flank_bp", "max_mismatches", "enzyme_set", "catalog_source", "catalog_date_utc", "trakcut_version",
       ...ANALYSIS_PROVENANCE_COLUMNS,
-    ], ...batchRows.map((row) => [
+      "error_code", "exclusion_reason", "reference_mismatch_excluded", "batch_started_at_utc", "batch_requested", "batch_processed",
+      "batch_reference_mismatch_excluded", "batch_ncbi_sequence_fallbacks", "batch_ncbi_fallback_after_reference_mismatch",
+      "batch_offline_variant_records",
+    ], ...rows.map((row) => [
       row.id, row.status, row.snp ? variantSourceText(row.snp) : "", row.natural, row.mismatch, row.candidate,
       row.flankSize, row.maxChanges, row.catalog?.enzymeSet, row.catalog?.source, row.catalog?.date, siteData.version,
       ...analysisProvenanceValues(row.snp, row.catalog),
-    ])], "trakcut-batch.csv");
+      row.errorCode || "", isBatchExcluded(row) ? t(row.status, { id: row.id }) : "",
+      String(isBatchExcluded(row) && row.errorCode === "REFERENCE_MISMATCH"), batchStartedAtUtc,
+      summary.requested, summary.processed, summary.excluded, summary.fallback, summary.recovered, summary.offline,
+    ])];
+}
+
+function downloadBatchCsv() {
+  if (!batchRows.length || batchRunning) return;
+  try {
+    downloadCsv(buildBatchCsvRows(batchRows, summarizeBatch(batchRows, batchRequestedCount)), "trakcut-batch.csv");
+  } catch {
+    setBatchStatus("csvFailed");
+  }
+}
+
+function downloadBatchExcludedCsv() {
+  const excluded = batchRows.filter(isBatchExcluded);
+  if (!excluded.length || batchRunning) return;
+  try {
+    downloadCsv(buildBatchCsvRows(excluded, summarizeBatch(batchRows, batchRequestedCount)), "trakcut-batch-excluded.csv");
   } catch {
     setBatchStatus("csvFailed");
   }
@@ -2015,6 +2072,7 @@ async function parseSnpInput(input, flankSize, onProgress = () => {}) {
           ...snpDatabase[normalized],
           region: snpDatabase[normalized].region || { tone: "unavailable", detailKey: "regionFetchFailed" },
           usedOfflineFallback: true,
+          sequenceSource: "offline",
           fallbackReason: error?.code || "",
         };
       }
@@ -2034,6 +2092,7 @@ async function parseSnpInput(input, flankSize, onProgress = () => {}) {
   return {
     id: "custom",
     isCustom: true,
+    sequenceSource: "custom",
     alleles,
     displayAlleles: alleles,
     referenceAllele: alleles[0],
@@ -2165,6 +2224,8 @@ async function fetchSnpFromEnsemblLive(rsId, flankSize, onProgress = () => {}) {
         leftStart: backup.leftStart,
         rightEnd: backup.rightEnd,
         source: "ncbi",
+        fallbackReason: ["REFERENCE_MISMATCH", "UPSTREAM_BUSY", "RATE_LIMITED", "UPSTREAM_TIMEOUT"].includes(ensemblError?.code)
+          ? ensemblError.code : "UPSTREAM_UNAVAILABLE",
         assembly: backup.assembly,
         placement,
       };
@@ -2244,6 +2305,8 @@ async function fetchSnpFromEnsemblLive(rsId, flankSize, onProgress = () => {}) {
   return {
     id: variation?.name || resolvedNcbi?.id || rsId,
     assembly: sequenceResult.assembly || mapping.assembly_name || resolvedNcbi?.assembly || "",
+    sequenceSource: sequenceResult.source,
+    sequenceFallbackReason: sequenceResult.fallbackReason || "",
     gene,
     region: regionWithContext,
     alleles,

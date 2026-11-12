@@ -31,7 +31,10 @@ function harness(extra = {}) {
     batchRunning: false,
     batchStopRequested: false,
     batchRows: [],
-    siteData: { version: "0.2.13", rebasePinned: false },
+    batchRequestedCount: 0,
+    batchStartedAtUtc: "",
+    t: (key) => key,
+    siteData: { version: "0.3.0", rebasePinned: false },
     enzymeCatalogPinned: false,
     submitButton: { disabled: false },
     getSelectedFlankSize: () => 30,
@@ -56,7 +59,8 @@ function harness(extra = {}) {
     "catalogCautionKey", "isPrimaryCandidate", "displayedNaturalResults",
     "supplierEntries", "supplierListText", "mergeCatalogSuppliers",
     "refreshEnzymeCatalogFromServer",
-    "buildAnalysisCsvRows", "ensemblReportedReleases", "analysisProvenanceValues", "downloadBatchCsv",
+    "buildAnalysisCsvRows", "ensemblReportedReleases", "analysisProvenanceValues", "isBatchExcluded", "summarizeBatch",
+    "buildBatchCsvRows", "downloadBatchCsv", "downloadBatchExcludedCsv",
   ].map(appFunction)].join("\n"), context);
   return { context, nodes };
 }
@@ -132,6 +136,9 @@ test("batch work is sequential and does not send later variants after a rate-lim
   assert.deepEqual(lookups, ["rs1", "rs2"]);
   assert.deepEqual(plain(context.batchRows).map((row) => row.status), ["batchComplete", "upstreamBusy"]);
   assert.equal(context.lastStatus.key, "batchProviderBusy");
+  assert.equal(context.batchRows[1].errorCode, "UPSTREAM_BUSY");
+  assert.deepEqual(plain(context.summarizeBatch(context.batchRows, context.batchRequestedCount)),
+    { requested: 3, processed: 2, excluded: 0, fallback: 0, recovered: 0, offline: 0 });
   assert.equal(context.submitButton.disabled, false);
 });
 
@@ -155,6 +162,65 @@ test("stop after current keeps the completed row and sends no further variant re
   assert.deepEqual(lookups, ["rs1"]);
   assert.equal(context.batchRows.length, 1);
   assert.equal(context.lastStatus.key, "batchStopped");
+  assert.equal(context.summarizeBatch(context.batchRows, context.batchRequestedCount).requested, 3);
+});
+
+test("batch counts verified NCBI fallback separately from reference exclusions and offline records", async () => {
+  const ids = ["rs1", "rs2", "rs3", "rs4", "rs5", "rs6"];
+  const { context, nodes } = harness({
+    async parseSnpInput(id) {
+      if (id === "rs5") throw Object.assign(new Error("mismatch"), { code: "REFERENCE_MISMATCH" });
+      if (id === "rs6") throw Object.assign(new Error("not found"), { code: "VARIANT_NOT_FOUND" });
+      if (id === "rs2") return { id, sequenceSource: "ncbi", sequenceFallbackReason: "REFERENCE_MISMATCH" };
+      if (id === "rs3") return { id, sequenceSource: "ncbi", sequenceFallbackReason: "UPSTREAM_UNAVAILABLE" };
+      if (id === "rs4") return { id, sequenceSource: "offline", usedOfflineFallback: true };
+      return { id, sequenceSource: "ensembl" };
+    },
+  });
+  nodes.get("#batchInput").value = ids.join(",");
+  await context.runBatchAnalysis();
+  assert.deepEqual(plain(context.summarizeBatch(context.batchRows, context.batchRequestedCount)),
+    { requested: 6, processed: 6, excluded: 1, fallback: 2, recovered: 1, offline: 1 });
+  assert.equal(context.batchRows[4].errorCode, "REFERENCE_MISMATCH");
+  assert.equal(context.batchRows[5].errorCode, "VARIANT_NOT_FOUND");
+});
+
+test("batch exports retain the full-run counts and only failed records in the exclusions file", () => {
+  const downloads = [];
+  const { context } = harness({
+    variantSourceText: () => "provider",
+    downloadCsv: (rows, name) => downloads.push({ rows, name }),
+  });
+  context.batchRequestedCount = 6;
+  context.batchStartedAtUtc = "2026-11-12T11:00:00.000Z";
+  context.batchRows = [
+    { id: "rs1", status: "batchComplete", snp: { sequenceSource: "ncbi", sequenceFallbackReason: "REFERENCE_MISMATCH" } },
+    { id: "rs2", status: "referenceMismatch", errorCode: "REFERENCE_MISMATCH" },
+    { id: "rs3", status: "variantNotFound", errorCode: "VARIANT_NOT_FOUND" },
+  ];
+  context.downloadBatchCsv();
+  context.downloadBatchExcludedCsv();
+  const record = (table, index) => Object.fromEntries(table[0].map((name, col) => [name, table[index][col]]));
+  assert.equal(downloads[0].name, "trakcut-batch.csv");
+  assert.equal(downloads[1].name, "trakcut-batch-excluded.csv");
+  assert.deepEqual(plain(downloads[1].rows.slice(1).map((row) => row[0])), ["rs2", "rs3"]);
+  for (const { rows } of downloads) {
+    for (const row of rows) assert.equal(row.length, rows[0].length);
+    const r = record(rows, 1);
+    assert.equal(r.batch_requested, 6);
+    assert.equal(r.batch_started_at_utc, "2026-11-12T11:00:00.000Z");
+    assert.equal(r.batch_processed, 3);
+    assert.equal(r.batch_reference_mismatch_excluded, 1);
+    assert.equal(r.batch_ncbi_sequence_fallbacks, 1);
+    assert.equal(r.batch_ncbi_fallback_after_reference_mismatch, 1);
+  }
+  const used = record(downloads[0].rows, 1);
+  assert.equal(used.sequence_source, "ncbi");
+  assert.equal(used.ncbi_sequence_fallback, "true");
+  assert.equal(used.ncbi_fallback_reason, "REFERENCE_MISMATCH");
+  assert.equal(record(downloads[1].rows, 1).reference_mismatch_excluded, "true");
+  assert.equal(record(downloads[1].rows, 1).exclusion_reason, "referenceMismatch");
+  assert.equal(record(downloads[1].rows, 2).reference_mismatch_excluded, "false");
 });
 
 test("single and batch exports preserve the analyzed records' provenance", () => {
@@ -173,7 +239,7 @@ test("single and batch exports preserve the analyzed records' provenance", () =>
     ensemblSequence: { releases: [117], retrievedAtUtc, releaseReportedAtUtc: retrievedAtUtc },
   } };
   const catalog = { pinned: true, count: 722, sha256: "f".repeat(64) };
-  const rows = context.buildAnalysisCsvRows({ snp, catalog, prioritized: [] }, [], "0.2.13");
+  const rows = context.buildAnalysisCsvRows({ snp, catalog, prioritized: [] }, [], "0.3.0");
   context.batchRows = [{ id: "rs42", snp, catalog }, { id: "rs43", catalog }];
   context.downloadBatchCsv();
   const dataRow = (table, index) => Object.fromEntries(table[0].map((name, col) => [name, table[index][col]]));

@@ -497,7 +497,7 @@ test("a successful Ensembl placement remains analyzable when NCBI reports a miss
   assert.equal(snp.provenance.dbsnp, undefined);
 });
 
-function referenceCheckHarness({ reference = "C", referenceSpan = 1, ensemblSequence, ncbiSequence, ncbiAvailable = true } = {}) {
+function referenceCheckHarness({ reference = "C", referenceSpan = 1, ensemblSequence, ensemblError, ncbiSequence, ncbiAvailable = true } = {}) {
   const mapping = {
     assembly_name: "GRCh38", coord_system: "chromosome", seq_region_name: "1",
     start: 100, end: 100 + Math.max(referenceSpan, 1) - 1, allele_string: `${reference || "-"}/T`, strand: 1,
@@ -529,7 +529,10 @@ function referenceCheckHarness({ reference = "C", referenceSpan = 1, ensemblSequ
       if (ncbiSequence === null) throw Object.assign(new Error("unavailable"), { code: "UPSTREAM_UNAVAILABLE" });
       return backup;
     }
-    if (url.includes("/sequence/region/")) return { seq: ensemblSequence ?? defaultSeq };
+    if (url.includes("/sequence/region/")) {
+      if (ensemblError) throw Object.assign(new Error("sequence unavailable"), { code: ensemblError });
+      return { seq: ensemblSequence ?? defaultSeq };
+    }
     return { name: "rs42", mappings: [mapping] };
   };
   return { ...h, mapping, ncbi, getFallbackCalls: () => fallbackCalls };
@@ -542,6 +545,8 @@ test("Ensembl reference is validated for SNVs and deletions", async (t) => {
       const snp = await h.context.fetchSnpFromEnsemblLive("rs42", 20);
       assert.equal(h.getFallbackCalls(), 0);
       assert.equal(snp.referenceAllele, reference);
+      assert.equal(snp.sequenceSource, "ensembl");
+      assert.equal(snp.sequenceFallbackReason, "");
       assert.equal(snp.flankLeft, "A".repeat(20));
       assert.equal(snp.flankRight, "G".repeat(20));
     });
@@ -560,7 +565,14 @@ test("a mismatched Ensembl reference uses a verified NCBI sequence or fails expl
   const snp = await recovered.context.fetchSnpFromEnsemblLive("rs42", 20);
   assert.equal(recovered.getFallbackCalls(), 1);
   assert.equal(snp.referenceAllele, "C");
+  assert.equal(snp.sequenceSource, "ncbi");
+  assert.equal(snp.sequenceFallbackReason, "REFERENCE_MISMATCH");
   assert.ok(snp.sourceParts.some((part) => part.key === "sourceNcbiSequenceFallback"));
+
+  const temporarilyUnavailable = referenceCheckHarness({ ensemblError: "UPSTREAM_UNAVAILABLE" });
+  const fallback = await temporarilyUnavailable.context.fetchSnpFromEnsemblLive("rs42", 20);
+  assert.equal(fallback.sequenceSource, "ncbi");
+  assert.equal(fallback.sequenceFallbackReason, "UPSTREAM_UNAVAILABLE");
 
   const unavailable = referenceCheckHarness({ ensemblSequence: mismatch, ncbiSequence: null });
   await assert.rejects(unavailable.context.fetchSnpFromEnsemblLive("rs42", 20), { code: "REFERENCE_MISMATCH" });
@@ -584,6 +596,7 @@ test("an established reference mismatch cannot silently fall back to an offline 
   context.fetchSnpFromEnsembl = async () => { throw context.analysisError("UPSTREAM_UNAVAILABLE"); };
   const fallback = await context.parseSnpInput("rs42", 20);
   assert.equal(fallback.usedOfflineFallback, true);
+  assert.equal(fallback.sequenceSource, "offline");
 });
 
 test("same-rsID retries fetch annotations again after unavailable regions, including literature overlays", async (t) => {
