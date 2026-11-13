@@ -34,7 +34,7 @@ function harness(extra = {}) {
     batchRequestedCount: 0,
     batchStartedAtUtc: "",
     t: (key) => key,
-    siteData: { version: "0.3.2", rebasePinned: false },
+    siteData: { version: "0.3.3", rebasePinned: false },
     enzymeCatalogPinned: false,
     submitButton: { disabled: false },
     getSelectedFlankSize: () => 30,
@@ -234,14 +234,14 @@ test("single and batch exports preserve the analyzed records' provenance", () =>
     downloadCsv: (rows) => { batchCsv = rows; },
   });
   const retrievedAtUtc = "2026-11-12T11:00:00.000Z";
-  const snp = { alleleSource: "dbsnp", alleles: ["C", "T"], flankLeft: "A".repeat(30), flankRight: "A".repeat(25), provenance: {
+  const snp = { id: "rs47", mergedFrom: "rs42", alleleSource: "dbsnp", alleles: ["C", "T"], flankLeft: "A".repeat(30), flankRight: "A".repeat(25), provenance: {
     dbsnp: { build: "157", retrievedAtUtc },
     ensemblVariant: { releases: [116], retrievedAtUtc },
     ensemblSequence: { releases: [117], retrievedAtUtc, releaseReportedAtUtc: retrievedAtUtc },
   } };
   const catalog = { pinned: true, count: 722, sha256: "f".repeat(64),
     cleavageSource: { release: "611", retrievedAt: retrievedAtUtc, sha256: "e".repeat(64) } };
-  const rows = context.buildAnalysisCsvRows({ snp, catalog, prioritized: [] }, [], "0.3.2");
+  const rows = context.buildAnalysisCsvRows({ queryId: "rs42", snp, catalog, prioritized: [] }, [], "0.3.3");
   context.batchRows = [{ id: "rs42", snp, catalog }, { id: "rs43", catalog }];
   context.downloadBatchCsv();
   const dataRow = (table, index) => Object.fromEntries(table[0].map((name, col) => [name, table[index][col]]));
@@ -261,6 +261,8 @@ test("single and batch exports preserve the analyzed records' provenance", () =>
     assert.equal(record.allele_source, "dbsnp");
     assert.equal(record.allele_fallback_reason, "");
     assert.equal(record.analysis_alleles, "C/T");
+    assert.equal(record.rsid, "rs42");
+    assert.equal(record.resolved_rsid, "rs47");
     assert.equal(record.analyzed_left_flank_bp, 30);
     assert.equal(record.analyzed_right_flank_bp, 25);
   }
@@ -274,10 +276,10 @@ test("an Ensembl allele fallback remains identifiable in both CSVs without candi
     groupNaturalResults: () => [],
   });
   const snp = {
-    alleleSource: "ensembl_fallback", alleleFallbackReason: "UPSTREAM_TIMEOUT", sequenceSource: "ensembl",
+    id: "rs42", alleleSource: "ensembl_fallback", alleleFallbackReason: "DBSNP_UNSUPPORTED", sequenceSource: "ensembl",
     alleles: ["C", "A", "T"], flankLeft: "AAA", flankRight: "TTTT", referenceSpan: 1,
   };
-  const single = context.buildAnalysisCsvRows({ queryId: "rs42", snp, flankSize: 30, prioritized: [] }, [], "0.3.2");
+  const single = context.buildAnalysisCsvRows({ queryId: "rs42", snp, flankSize: 30, prioritized: [] }, [], "0.3.3");
   const batch = context.buildBatchCsvRows([{ id: "rs42", snp, status: "batchComplete", natural: 0, mismatch: 0 }], {});
   assert.equal(single[1][0], "rs42");
   assert.equal(single[1][1], "", "the provenance row is not a candidate");
@@ -285,7 +287,8 @@ test("an Ensembl allele fallback remains identifiable in both CSVs without candi
   for (const [header, row] of [single, batch]) {
     assert.equal(row.length, header.length);
     assert.equal(row[header.indexOf("allele_source")], "ensembl_fallback");
-    assert.equal(row[header.indexOf("allele_fallback_reason")], "UPSTREAM_TIMEOUT");
+    assert.equal(row[header.indexOf("allele_fallback_reason")], "DBSNP_UNSUPPORTED");
+    assert.equal(row[header.indexOf("resolved_rsid")], "rs42");
     assert.equal(row[header.indexOf("analysis_alleles")], "C/A/T");
     assert.equal(row[header.indexOf("analyzed_left_flank_bp")], 3);
     assert.equal(row[header.indexOf("analyzed_right_flank_bp")], 4);

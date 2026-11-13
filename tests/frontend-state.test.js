@@ -433,7 +433,7 @@ function liveLookupHarness({ ncbiError = "VARIANT_NOT_FOUND", variation, variati
     "buildAnalysisAlleles", "parseAlleles", "uniqueAlleleLabels", "normalizeAlleleLabel",
     "buildAlleleSequenceByLabel", "alleleSequenceValueFromLabel", "isSingleBaseAlleleSet",
     "chooseBestMapping", "mappingFromNcbi", "setBoundedCache", "withSoftTimeout",
-    "variantSourceText", "regionDetail", "regionLabel",
+    "variantSourceText", "alleleSourceText", "regionDetail", "regionLabel",
   ]);
   Object.assign(h.context, {
     OPTIONAL_REMOTE_TIMEOUT_MS: 6000,
@@ -621,6 +621,40 @@ test("Ensembl fallback is identified and does not prevent a RefSNP retry", async
   assert.equal(placementCalls, 2);
 });
 
+test("merged rsID keeps the current RefSNP identity and excludes unrelated Ensembl variant metadata", async () => {
+  const h = referenceCheckHarness();
+  h.ncbi.id = "rs43";
+  h.ncbi.alternates = ["G"];
+  h.ncbi.activeAlternates = ["G"];
+  h.ncbi.observedAlleles = ["C", "G"];
+  const snp = await h.context.fetchSnpFromEnsemblLive("rs42", 20);
+  assert.equal(snp.id, "rs43");
+  assert.equal(snp.mergedFrom, "rs42");
+  assert.deepEqual([...snp.alleles], ["C", "G"]);
+  assert.equal(snp.alleleSource, "dbsnp");
+  assert.equal(snp.provenance.ensemblVariant, undefined);
+  assert.equal(snp.sourceParts.some((part) => part.key === "sourceEnsembl"), false);
+  assert.match(h.context.variantSourceText(snp), /rs42.*rs43.*birleştirmiş/);
+});
+
+test("unsupported dbSNP records report an explicit reason when Ensembl provides alleles", async () => {
+  const mapping = {
+    assembly_name: "GRCh38", coord_system: "chromosome", seq_region_name: "1",
+    start: 100, end: 100, allele_string: "C/T", strand: 1,
+  };
+  const { context } = liveLookupHarness({
+    ncbiError: "DBSNP_UNSUPPORTED", variation: { name: "rs42", mappings: [mapping] },
+  });
+  const snp = await context.fetchSnpFromEnsemblLive("rs42", 20);
+  assert.equal(snp.alleleSource, "ensembl_fallback");
+  assert.equal(snp.alleleFallbackReason, "DBSNP_UNSUPPORTED");
+  assert.deepEqual([...snp.alleles], ["C", "T"]);
+  assert.match(context.alleleSourceText(snp), /güncel destek bildirmiyor/);
+  context.currentLanguage = "en";
+  assert.match(context.alleleSourceText(snp), /no current support/);
+  await assert.rejects(context.fetchSnpFromEnsemblLive("rs43", 20), { code: "DBSNP_UNSUPPORTED" });
+});
+
 test("Ensembl reference is validated for SNVs and deletions", async (t) => {
   for (const reference of ["C", "AACT"]) {
     await t.test(reference, async () => {
@@ -670,12 +704,14 @@ test("the Ensembl reference allele is checked when NCBI is unavailable and its o
   assert.equal(h.getFallbackCalls(), 1);
 });
 
-test("an established reference mismatch cannot silently fall back to an offline record", async () => {
+test("reference mismatches and explicit dbSNP record statuses cannot silently use an offline record", async () => {
   const { context } = harness(["parseSnpInput", "analysisError"]);
   context.snpDatabase = { rs42: { id: "rs42", flankLeft: `${"A".repeat(20)}C`, flankRight: `G${"T".repeat(20)}` } };
   context.ensureOfflineVariantCatalog = async () => {};
-  context.fetchSnpFromEnsembl = async () => { throw context.analysisError("REFERENCE_MISMATCH"); };
-  await assert.rejects(context.parseSnpInput("rs42", 20), { code: "REFERENCE_MISMATCH" });
+  for (const code of ["REFERENCE_MISMATCH", "DBSNP_UNSUPPORTED", "DBSNP_WITHDRAWN", "DBSNP_MERGE_AMBIGUOUS"]) {
+    context.fetchSnpFromEnsembl = async () => { throw context.analysisError(code); };
+    await assert.rejects(context.parseSnpInput("rs42", 20), { code });
+  }
   context.fetchSnpFromEnsembl = async () => { throw context.analysisError("UPSTREAM_UNAVAILABLE"); };
   const fallback = await context.parseSnpInput("rs42", 20);
   assert.equal(fallback.usedOfflineFallback, true);

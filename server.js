@@ -29,6 +29,7 @@ const maxApiCacheEntries = 500;
 const maxApiCacheBytes = 8 * 1024 * 1024;
 const maxNcbiRawCacheEntries = 25;
 const ncbiRawCacheTtlMs = 60 * 1000;
+const maxRefSnpLookups = 5;
 const rebaseBaseUrl = process.env.TRAKCUT_REBASE_BASE_URL || "https://rebase.neb.com/rebase/";
 const ensemblBaseUrl = "https://rest.ensembl.org";
 const ncbiRefsnpBaseUrl = "https://api.ncbi.nlm.nih.gov/variation/v0/refsnp/";
@@ -604,12 +605,26 @@ function sendUpstreamApiError(request, response, error, operation, publicMessage
     sendApiError(request, response, 404, error, operation, "Bu rsID bulunamadı.", { code: "VARIANT_NOT_FOUND" });
     return;
   }
+  const refSnpStatus = refSnpRecordError(error?.code);
+  if (refSnpStatus) {
+    sendApiError(request, response, refSnpStatus.status, error, operation, refSnpStatus.message, { code: error.code });
+    return;
+  }
   const busy = error?.code === "UPSTREAM_CAPACITY" ||
     error?.upstreamStatus === 429 || error?.upstreamStatus === 503;
   const timeout = ["UPSTREAM_TIMEOUT", "ETIMEDOUT", "ESOCKETTIMEDOUT"].includes(error?.code);
   sendApiError(request, response, busy ? 503 : 502, error, operation, publicMessage, {
     code: busy ? "UPSTREAM_BUSY" : timeout ? "UPSTREAM_TIMEOUT" : "UPSTREAM_UNAVAILABLE",
   });
+}
+
+function refSnpRecordError(code) {
+  switch (code) {
+    case "DBSNP_UNSUPPORTED": return { status: 422, message: "dbSNP bu rsID için güncel destek bildirmiyor." };
+    case "DBSNP_WITHDRAWN": return { status: 410, message: "Bu rsID dbSNP tarafından geri çekildi." };
+    case "DBSNP_MERGE_AMBIGUOUS": return { status: 422, message: "Bu rsID dbSNP’de birden fazla kayda birleştirildi." };
+    default: return null;
+  }
 }
 
 function sendBody(request, response, status, headers, body, staticCacheKey = "") {
@@ -1117,7 +1132,7 @@ async function serveNcbiRefsnp(request, response) {
     try {
       alleleModel = await getLiveNcbiAlleleModel(rsNumber);
     } catch (error) {
-      if (error?.code === "VARIANT_NOT_FOUND") throw error;
+      if (error?.code === "VARIANT_NOT_FOUND" || refSnpRecordError(error?.code)) throw error;
       alleleModel = loadOfflineNcbiVariantModel(rsNumber);
       if (!alleleModel) {
         throw error;
@@ -1141,13 +1156,60 @@ function getLiveNcbiAlleleModel(rsNumber) {
 function getNcbiRefsnpJson(rsNumber) {
   return cachedRequest(ncbiRawCache, rsNumber, async () => {
     const record = JSON.parse(await fetchText(`${ncbiRefsnpBaseUrl}${rsNumber}`));
+    const returnedId = record?.refsnp_id;
+    if ((typeof returnedId !== "string" && !Number.isSafeInteger(returnedId)) || String(returnedId) !== rsNumber) {
+      throw new Error("NCBI RefSNP response does not match the requested identifier");
+    }
     return { ...record, trakcutRetrievedAtUtc: new Date().toISOString() };
   }, ncbiRawCacheTtlMs, maxNcbiRawCacheEntries);
 }
 
+async function resolveNcbiRefsnp(rsNumber) {
+  let current = rsNumber.replace(/^0+(?=\d)/, "");
+  const visited = new Set();
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(createUpstreamError("NCBI RefSNP resolution timed out", "UPSTREAM_TIMEOUT")), remoteTimeoutMs);
+    timer.unref();
+  });
+  try {
+    while (visited.size < maxRefSnpLookups && !visited.has(current)) {
+      const record = await Promise.race([getNcbiRefsnpJson(current), timeout]).catch((error) => {
+        if (visited.size && error?.code === "VARIANT_NOT_FOUND") {
+          throw new Error("NCBI RefSNP merge target was not found");
+        }
+        throw error;
+      });
+      if (record.unsupported_snapshot_data) {
+        throw createUpstreamError("NCBI RefSNP has no current support", "DBSNP_UNSUPPORTED");
+      }
+      if (record.withdrawn_snapshot_data) {
+        throw createUpstreamError("NCBI RefSNP was withdrawn", "DBSNP_WITHDRAWN");
+      }
+      if (!record.merged_snapshot_data) return record;
+
+      const targets = record.merged_snapshot_data.merged_into;
+      if (!Array.isArray(targets) || !targets.length || targets.some((id) =>
+        (typeof id !== "string" && !Number.isSafeInteger(id)) || !/^[1-9]\d{0,11}$/.test(String(id))
+      )) {
+        throw new Error("NCBI RefSNP merge target is invalid");
+      }
+      const distinctTargets = new Set(targets.map(String));
+      if (distinctTargets.size !== 1) {
+        throw createUpstreamError("NCBI RefSNP merge has multiple targets", "DBSNP_MERGE_AMBIGUOUS");
+      }
+      visited.add(current);
+      [current] = distinctTargets;
+    }
+    throw new Error("NCBI RefSNP merge chain contains a cycle or exceeds the lookup limit");
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function getNcbiPrimaryPlacement(rsNumber) {
   return cachedRequest(ncbiPlacementCache, rsNumber, async () => {
-    const ncbi = parseNcbiAlleles(await getNcbiRefsnpJson(rsNumber));
+    const ncbi = parseNcbiAlleles(await resolveNcbiRefsnp(rsNumber));
     if (!/^NC_\d+\.\d+$/.test(String(ncbi.seqId || "")) ||
         !/^GRCh38(?:\.|$)/i.test(String(ncbi.assembly || "")) ||
         !ncbi.chromosome ||
@@ -1295,14 +1357,14 @@ function grch38ChromosomeRefSeq(chromosome, assembly) {
 }
 
 async function fetchNcbiAlleleModel(rsNumber) {
-  const json = await getNcbiRefsnpJson(rsNumber);
+  const json = await resolveNcbiRefsnp(rsNumber);
   const topmedFrequencies = parseNcbiTopmedGlobalFrequencies(json);
   let alleleModel;
 
   if (topmedFrequencies) {
     alleleModel = parseNcbiAlleles(json, "", topmedFrequencies);
   } else {
-    const snpPageHtml = await fetchText(`${ncbiSnpPageBaseUrl}${rsNumber}`).catch(() => "");
+    const snpPageHtml = await fetchText(`${ncbiSnpPageBaseUrl}${json.refsnp_id}`).catch(() => "");
     alleleModel = parseNcbiAlleles(json, snpPageHtml);
   }
 

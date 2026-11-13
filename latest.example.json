@@ -1,7 +1,7 @@
 {
-  "version": "0.3.2",
-  "downloadUrl": "https://github.com/yildizmustafa58/TrakCut/releases/download/v0.3.2/TrakCut-Setup-0.3.2.exe",
-  "releaseUrl": "https://github.com/yildizmustafa58/TrakCut/releases/tag/v0.3.2",
+  "version": "0.3.3",
+  "downloadUrl": "https://github.com/yildizmustafa58/TrakCut/releases/download/v0.3.3/TrakCut-Setup-0.3.3.exe",
+  "releaseUrl": "https://github.com/yildizmustafa58/TrakCut/releases/tag/v0.3.3",
   "sha256": "REPLACE_WITH_64_CHARACTER_SHA256",
-  "notes": "RefSNP allele lookup waits for the primary placement and records the analyzed alleles, data source and actual flanks in CSV. Ensembl allele fallback is labeled and can be retried."
+  "notes": "TrakCut resolves merged dbSNP identifiers, labels Ensembl allele fallback for unsupported records, and exports submitted and resolved rsIDs."
 }

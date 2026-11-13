@@ -23,8 +23,10 @@ test("GRCh38 chromosome accessions use the assembly's actual RefSeq versions", (
   assert.equal(grch38ChromosomeRefSeq("25", "GRCh38"), null);
 });
 
-function stubUpstream(t, { status = 200, body = "{}", error, timeout = false }) {
-  return t.mock.method(https, "get", (_url, _options, onResponse) => {
+function stubUpstream(t, reply) {
+  return t.mock.method(https, "get", (url, _options, onResponse) => {
+    const { status = 200, body = "{}", error, timeout = false } =
+      typeof reply === "function" ? reply(new URL(url)) : reply;
     const request = new EventEmitter();
     request.destroy = (failure) => {
       if (failure) process.nextTick(() => request.emit("error", failure));
@@ -174,6 +176,107 @@ test("variant API distinguishes confirmed absence from temporary provider failur
     const result = await getJson(port, "/api/ncbi/placement/rs0");
     assert.equal(result.status, 502);
     assert.equal(result.body.code, "UPSTREAM_UNAVAILABLE");
+  });
+
+  await t.test("all NCBI routes resolve a merge chain and use the current record", async (t) => {
+    const accession = "NC_000001.11";
+    const records = {
+      "12300": { merged_snapshot_data: { merged_into: ["12301"] } },
+      "12301": { merged_snapshot_data: { merged_into: ["12302"] } },
+      "12302": {
+        last_update_build_id: "157",
+        primary_snapshot_data: {
+          placements_with_allele: [{
+            is_ptlp: true,
+            seq_id: accession,
+            placement_annot: {
+              seq_type: "refseq_chromosome", mol_type: "genomic", is_aln_opposite_orientation: false,
+              seq_id_traits_by_assembly: [{ assembly_name: "GRCh38.p14" }],
+            },
+            alleles: ["A", "G"].map((base) => ({
+              allele: { spdi: { seq_id: accession, position: 100, deleted_sequence: "A", inserted_sequence: base } },
+            })),
+          }],
+          allele_annotations: [],
+        },
+      },
+    };
+    const upstreamCalls = [];
+    stubUpstream(t, (url) => {
+      upstreamCalls.push(`${url.hostname}${url.pathname}`);
+      if (url.hostname === "api.ncbi.nlm.nih.gov") {
+        const id = url.pathname.split("/").at(-1);
+        assert.ok(records[id]);
+        return { body: JSON.stringify({ refsnp_id: id, ...records[id] }) };
+      }
+      if (url.pathname.endsWith("/efetch.fcgi")) {
+        assert.equal(url.searchParams.get("id"), accession);
+        return { body: `>${accession}\n${"C".repeat(18)}A${"T".repeat(18)}\n` };
+      }
+      return { body: "{}" };
+    });
+    const placement = await getJson(port, "/api/ncbi/placement/rs12300");
+    const full = await getJson(port, "/api/ncbi/refsnp/rs12300");
+    const sequence = await getJson(port, "/api/ncbi/sequence/rs12300?flank=18");
+    assert.equal(placement.status, 200);
+    assert.equal(full.status, 200);
+    assert.equal(sequence.status, 200);
+    for (const model of [placement.body, full.body, sequence.body.placement]) {
+      assert.equal(model.id, "rs12302");
+      assert.equal(model.dbsnpLastUpdateBuildId, "157");
+      assert.equal(model.retrievedAtUtc, placement.body.retrievedAtUtc);
+      assert.deepEqual(model.alleles, ["A", "G"]);
+    }
+    assert.deepEqual(upstreamCalls.filter((call) => call.startsWith("api.ncbi.nlm.nih.gov")),
+      ["12300", "12301", "12302"].map((id) => `api.ncbi.nlm.nih.gov/variation/v0/refsnp/${id}`));
+    assert.ok(upstreamCalls.includes("www.ncbi.nlm.nih.gov/snp/rs12302"));
+  });
+
+  await t.test("unsupported, withdrawn and multi-target records have distinct response codes", async (t) => {
+    const records = {
+      "12303": { unsupported_snapshot_data: { alleles_from_previous_support: [{ inserted_sequence: "A" }] } },
+      "12304": { withdrawn_snapshot_data: {} },
+      "12305": { merged_snapshot_data: { merged_into: ["12306", "12307"] } },
+    };
+    const calls = [];
+    stubUpstream(t, (url) => {
+      const id = url.pathname.split("/").at(-1);
+      calls.push(id);
+      assert.ok(records[id]);
+      return { body: JSON.stringify({ refsnp_id: id, ...records[id] }) };
+    });
+    for (const [id, status, code] of [
+      ["12303", 422, "DBSNP_UNSUPPORTED"], ["12304", 410, "DBSNP_WITHDRAWN"],
+      ["12305", 422, "DBSNP_MERGE_AMBIGUOUS"],
+    ]) {
+      const result = await getJson(port, `/api/ncbi/placement/rs${id}`);
+      assert.equal(result.status, status);
+      assert.equal(result.body.code, code);
+      assert.equal(result.body.alleles, undefined);
+    }
+    assert.deepEqual(calls, ["12303", "12304", "12305"]);
+  });
+
+  await t.test("invalid, looping, and missing merge targets cannot produce a variant model", async (t) => {
+    const targetsById = {
+      "12308": ["12309"],
+      "12309": ["12308"],
+      "12310": [["12311"]],
+      "12312": ["12313"],
+    };
+    const calls = [];
+    stubUpstream(t, (url) => {
+      const id = url.pathname.split("/").at(-1);
+      calls.push(id);
+      if (id === "12313") return { status: 404 };
+      return { body: JSON.stringify({ refsnp_id: id, merged_snapshot_data: { merged_into: targetsById[id] } }) };
+    });
+    for (const id of ["12308", "12310", "12312"]) {
+      const result = await getJson(port, `/api/ncbi/placement/rs${id}`);
+      assert.equal(result.status, 502);
+      assert.equal(result.body.code, "UPSTREAM_UNAVAILABLE");
+    }
+    assert.deepEqual(calls, ["12308", "12309", "12310", "12312", "12313"]);
   });
 
   await t.test("oversized error pages are discarded without turning into a missing variant", async (t) => {
