@@ -1,7 +1,7 @@
 {
-  "version": "0.3.3",
-  "downloadUrl": "https://github.com/yildizmustafa58/TrakCut/releases/download/v0.3.3/TrakCut-Setup-0.3.3.exe",
-  "releaseUrl": "https://github.com/yildizmustafa58/TrakCut/releases/tag/v0.3.3",
+  "version": "0.3.4",
+  "downloadUrl": "https://github.com/yildizmustafa58/TrakCut/releases/download/v0.3.4/TrakCut-Setup-0.3.4.exe",
+  "releaseUrl": "https://github.com/yildizmustafa58/TrakCut/releases/tag/v0.3.4",
   "sha256": "REPLACE_WITH_64_CHARACTER_SHA256",
-  "notes": "TrakCut resolves merged dbSNP identifiers, labels Ensembl allele fallback for unsupported records, and exports submitted and resolved rsIDs."
+  "notes": "Adds software citation metadata and sets the default scan depth to two bases."
 }

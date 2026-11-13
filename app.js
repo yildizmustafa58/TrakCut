@@ -483,6 +483,7 @@ const translations = {
     contactUnavailable: "TrakCut geliştirme ve bakım bilgileri.",
     securityContact: "Güvenlik açığı bildirimi",
     footerVersion: "TrakCut sürümü",
+    citationTitle: "Nasıl atıf yapılır?",
     footerRebase: "REBASE katalog tarihi (UTC)",
     footerCleavageRelease: "REBASE kesim verisi sürümü",
     footerEnsembl: "Ensembl’in bildirdiği veri sürümü",
@@ -761,6 +762,7 @@ const translations = {
     contactUnavailable: "TrakCut development and maintenance information.",
     securityContact: "Report a security issue",
     footerVersion: "TrakCut version",
+    citationTitle: "How to cite",
     footerRebase: "REBASE catalog date (UTC)",
     footerCleavageRelease: "REBASE cleavage data release",
     footerEnsembl: "Ensembl reported data release",
@@ -1252,7 +1254,7 @@ async function runAnalysis({ scrollToResults = false } = {}) {
     return;
   }
 
-  const maxChanges = Number(document.querySelector("#scanDepth")?.value || 1);
+  const maxChanges = Number(document.querySelector("#scanDepth")?.value || 2);
   const enzymeSet = document.querySelector("#enzymeSet").value;
   const flankSize = getSelectedFlankSize();
 
@@ -1762,6 +1764,7 @@ function enzymeSourceText(catalog = catalogProvenance()) {
 
 function renderSiteData() {
   setText("#footerVersion", siteData.version || "—");
+  setText("#citationVersion", siteData.version ? ` (Version ${siteData.version})` : "");
   const catalog = currentState ? currentState.catalog : catalogProvenance();
   const date = catalog?.date;
   const pinned = siteData.rebasePinned || enzymeCatalogPinned;

@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.3.3-0f766e">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.3.4-0f766e">
   <img alt="Node" src="https://img.shields.io/badge/node-%3E%3D24-2563eb">
   <img alt="Electron" src="https://img.shields.io/badge/desktop-Electron-7c3aed">
   <img alt="Publisher" src="https://img.shields.io/badge/publisher-Y%C4%B1ld%C4%B1zLab-f97316">
@@ -109,7 +109,7 @@ Electron 42.11.16 addresses [GHSA-jr5w-w6x2-84p9](https://github.com/electron/el
 The Windows installer is written to:
 
 ```text
-release/TrakCut-Setup-0.3.3.exe
+release/TrakCut-Setup-0.3.4.exe
 ```
 
 ## GitHub + Render Deployment
@@ -136,6 +136,8 @@ Environment: Node 24 (LTS)
 Build command: npm ci --omit=dev
 Start command: npm start
 ```
+
+The Render Blueprint sets `TRAKCUT_REBASE_PINNED=1` to serve the bundled catalog. The production Render service also pins the catalog when Render supplies `trakcut.onrender.com` as its external hostname. Confirm `rebasePinned: true` in `/api/app/info` and `pinned: true` in `/api/rebase/enzymes` before using the deployment for validation.
 
 The server holds successful NCBI/Ensembl variant and validated sequence data in bounded, in-memory caches for up to 24 hours. Entries can be evicted earlier, and restarts clear caches and rate limits. Temporary provider HTTP 502/503 replies receive at most one retry within the original request deadline; not-found, TLS, and throttled responses are not blindly retried. E-utilities requests use `tool=TrakCut` and default to the institutional contact `trakcut@trakya.edu.tr`. Use the server-only `TRAKCUT_NCBI_EMAIL` environment variable to override the contact. Verify that the mailbox is active and register the tool and contact with NCBI before public use. [NCBI E-utilities usage guidelines](https://www.ncbi.nlm.nih.gov/books/NBK25497/).
 
@@ -205,14 +207,14 @@ In the interface, use the refresh icon beside the enzyme set selector. Catalog G
 
 The desktop app can check a GitHub-hosted manifest from `About > Check for updates`.
 
-1. Create a GitHub Release such as `v0.3.3`.
-2. Upload the signed `release/TrakCut-Setup-0.3.3.exe` to that release.
+1. Create a GitHub Release such as `v0.3.4`.
+2. Upload the signed `release/TrakCut-Setup-0.3.4.exe` to that release.
 3. Copy `latest.example.json` to `latest.json`.
-4. Keep the manifest at `main/latest.json` in the `yildizmustafa58/TrakCut` repository. Its download and release page must both point to the matching `v0.3.3` release and `TrakCut-Setup-0.3.3.exe` installer; the checker rejects mismatched versions and filenames.
+4. Keep the manifest at `main/latest.json` in the `yildizmustafa58/TrakCut` repository. Its download and release page must both point to the matching `v0.3.4` release and `TrakCut-Setup-0.3.4.exe` installer; the checker rejects mismatched versions and filenames.
 5. Calculate the installer checksum and place its 64-character SHA-256 hex value in `sha256`:
 
 ```powershell
-Get-FileHash .\release\TrakCut-Setup-0.3.3.exe -Algorithm SHA256
+Get-FileHash .\release\TrakCut-Setup-0.3.4.exe -Algorithm SHA256
 ```
 
 6. Put the raw GitHub URL of `latest.json` into `package.json` under:
@@ -227,6 +229,8 @@ The checker only accepts the exact TrakCut repository and only exposes a downloa
 
 ## Attribution and Release Records
 
+The web footer shows the software citation for the running version. This repository also includes [CITATION.cff](CITATION.cff).
+
 The original TrakCut code carries the existing Mustafa Yildiz attribution and the rights-reservation notice in `LICENSE`. Third-party software and scientific data retain their own terms. JavaScript delivered to a browser remains readable; copyright headers are attribution, not a technical method of hiding client code.
 
 Run `npm run provenance` to create a uniquely named JSON record under `release/`. It includes the version, Git commit, dirty-worktree flag, UTC creation time, and SHA-256 hashes of shipped source/data files. If the matching versioned installer exists, its digest is included. A successful `npm run dist` also creates this record automatically. The script does not change scientific inputs, results, or ranking.
@@ -234,7 +238,7 @@ Run `npm run provenance` to create a uniquely named JSON record under `release/`
 For optional HMAC authentication, set `TRAKCUT_PROVENANCE_HMAC_KEY` to the base64 encoding of at least 32 cryptographically random bytes from your secret store. Keep this key outside the repository and application. Verify a saved record with:
 
 ```text
-npm run provenance -- --verify "release/TrakCut-Provenance-0.3.3-<record-id>.json"
+npm run provenance -- --verify "release/TrakCut-Provenance-0.3.4-<record-id>.json"
 ```
 
 The HMAC authenticates the recorded JSON to a holder of the same secret; it is not a public-key signature, an independent timestamp, or proof of authorship. The recorded UTC time is supplied by the build computer. Independent timestamping, DOI publication, signed Git commits, and formal registration are separate actions and are not performed by this script. Institutional or contractual rights must be established separately; the [official Turkish copyright office guidance](https://telifhaklari.ktb.gov.tr/TR-332392/istege-bagli-kayit-tescil-islemi-nedir.html) describes optional registration as a declarative record, not a grant of rights.

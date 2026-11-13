@@ -10,3 +10,5 @@ services:
         value: 24
       - key: TRAKCUT_TRUSTED_CLIENT_IP_HEADER
         value: cf-connecting-ip
+      - key: TRAKCUT_REBASE_PINNED
+        value: "1"

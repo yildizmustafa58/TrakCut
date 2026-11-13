@@ -19,7 +19,7 @@
     <meta name="copyright" content="Copyright © 2026 Mustafa Yildiz. All rights reserved." />
     <meta name="application-owner" content="TrakCut is developed and maintained by Mustafa Yildiz, YıldızLab." />
     <title>TrakCut | SNP-RFLP Design Platform</title>
-    <link rel="stylesheet" href="styles.css?v=0.3.2-20261113-alleles" />
+    <link rel="stylesheet" href="styles.css?v=0.3.4" />
   </head>
   <body>
     <main class="app-shell">
@@ -63,8 +63,8 @@
             <label>
               Scan depth
               <select id="scanDepth">
-                <option value="1" selected>Up to 1 base</option>
-                <option value="2">Up to 2 bases</option>
+                <option value="1">Up to 1 base</option>
+                <option value="2" selected>Up to 2 bases</option>
               </select>
             </label>
             <div class="range-setting">
@@ -313,6 +313,10 @@
         </dl>
         <p id="footerReleaseNote" data-i18n="footerReleaseNote" hidden>The Ensembl release is the one reported by the service around retrieval.</p>
         <p id="footerRebasePinned" hidden></p>
+        <section class="software-citation" aria-labelledby="citationTitle">
+          <h2 id="citationTitle" data-i18n="citationTitle">How to cite</h2>
+          <p>Yildiz, M. (2026). <cite>TrakCut: Restriction-site screening for SNP and indel PCR-RFLP</cite><span id="citationVersion"></span> [Computer software]. <a href="https://trakcut.onrender.com/">https://trakcut.onrender.com/</a></p>
+        </section>
       </footer>
     </main>
 
@@ -355,7 +359,7 @@
       </section>
     </div>
 
-    <script src="app.js?v=0.3.3-20261113-refsnp"></script>
+    <script src="app.js?v=0.3.4"></script>
   </body>
 </html>
 

@@ -1899,6 +1899,25 @@ td:nth-child(9),
   margin: 8px 0 0;
 }
 
+.software-citation {
+  margin-top: 16px;
+}
+
+.software-citation h2 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 16px;
+}
+
+.software-citation p {
+  line-height: 1.5;
+}
+
+.software-citation a {
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 900px) {
   .hero,
   .workspace {

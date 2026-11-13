@@ -51,7 +51,8 @@ const productionHost = "trakcut.onrender.com";
 const rebaseRefreshPath = "/api/rebase/refresh";
 const securityTxtPath = "/.well-known/security.txt";
 const bundledEnzymeCachePath = path.join(root, "assets", "rebase-enzymes.json");
-const rebasePinned = process.env.TRAKCUT_REBASE_PINNED === "1";
+const rebasePinned = process.env.TRAKCUT_REBASE_PINNED === "1" ||
+  process.env.RENDER_EXTERNAL_HOSTNAME === productionHost;
 const runtimeCacheDir = process.env.TRAKCUT_CACHE_DIR || path.join(root, ".cache");
 const runtimeEnzymeCachePath = path.join(runtimeCacheDir, "rebase-enzymes.json");
 const rebaseIssuerCertificatePath = path.join(root, "assets", "zerossl-ecc-dv-ssl-ca-2.pem");
