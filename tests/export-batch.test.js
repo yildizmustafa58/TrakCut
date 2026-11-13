@@ -34,7 +34,7 @@ function harness(extra = {}) {
     batchRequestedCount: 0,
     batchStartedAtUtc: "",
     t: (key) => key,
-    siteData: { version: "0.3.1", rebasePinned: false },
+    siteData: { version: "0.3.2", rebasePinned: false },
     enzymeCatalogPinned: false,
     submitButton: { disabled: false },
     getSelectedFlankSize: () => 30,
@@ -59,7 +59,8 @@ function harness(extra = {}) {
     "catalogCautionKey", "isPrimaryCandidate", "displayedNaturalResults",
     "supplierEntries", "supplierListText", "mergeCatalogSuppliers",
     "refreshEnzymeCatalogFromServer",
-    "buildAnalysisCsvRows", "ensemblReportedReleases", "analysisProvenanceValues", "isBatchExcluded", "summarizeBatch",
+    "buildAnalysisCsvRows", "ensemblReportedReleases", "analysisProvenanceValues", "referenceSequenceLength",
+    "isBatchExcluded", "summarizeBatch",
     "buildBatchCsvRows", "downloadBatchCsv", "downloadBatchExcludedCsv",
   ].map(appFunction)].join("\n"), context);
   return { context, nodes };
@@ -233,14 +234,14 @@ test("single and batch exports preserve the analyzed records' provenance", () =>
     downloadCsv: (rows) => { batchCsv = rows; },
   });
   const retrievedAtUtc = "2026-11-12T11:00:00.000Z";
-  const snp = { provenance: {
+  const snp = { alleleSource: "dbsnp", alleles: ["C", "T"], flankLeft: "A".repeat(30), flankRight: "A".repeat(25), provenance: {
     dbsnp: { build: "157", retrievedAtUtc },
     ensemblVariant: { releases: [116], retrievedAtUtc },
     ensemblSequence: { releases: [117], retrievedAtUtc, releaseReportedAtUtc: retrievedAtUtc },
   } };
   const catalog = { pinned: true, count: 722, sha256: "f".repeat(64),
     cleavageSource: { release: "611", retrievedAt: retrievedAtUtc, sha256: "e".repeat(64) } };
-  const rows = context.buildAnalysisCsvRows({ snp, catalog, prioritized: [] }, [], "0.3.1");
+  const rows = context.buildAnalysisCsvRows({ snp, catalog, prioritized: [] }, [], "0.3.2");
   context.batchRows = [{ id: "rs42", snp, catalog }, { id: "rs43", catalog }];
   context.downloadBatchCsv();
   const dataRow = (table, index) => Object.fromEntries(table[0].map((name, col) => [name, table[index][col]]));
@@ -257,9 +258,38 @@ test("single and batch exports preserve the analyzed records' provenance", () =>
     assert.equal(record.rebase_cleavage_release, "611");
     assert.equal(record.rebase_cleavage_retrieved_at_utc, retrievedAtUtc);
     assert.equal(record.rebase_cleavage_source_sha256, "e".repeat(64));
+    assert.equal(record.allele_source, "dbsnp");
+    assert.equal(record.allele_fallback_reason, "");
+    assert.equal(record.analysis_alleles, "C/T");
+    assert.equal(record.analyzed_left_flank_bp, 30);
+    assert.equal(record.analyzed_right_flank_bp, 25);
   }
   assert.equal(dataRow(batchCsv, 2).dbsnp_last_update_build_id, undefined);
   assert.equal(dataRow(batchCsv, 2).ensembl_sequence_reported_releases, undefined);
+});
+
+test("an Ensembl allele fallback remains identifiable in both CSVs without candidate rows", () => {
+  const { context } = harness({
+    variantSourceText: () => "Ensembl",
+    groupNaturalResults: () => [],
+  });
+  const snp = {
+    alleleSource: "ensembl_fallback", alleleFallbackReason: "UPSTREAM_TIMEOUT", sequenceSource: "ensembl",
+    alleles: ["C", "A", "T"], flankLeft: "AAA", flankRight: "TTTT", referenceSpan: 1,
+  };
+  const single = context.buildAnalysisCsvRows({ queryId: "rs42", snp, flankSize: 30, prioritized: [] }, [], "0.3.2");
+  const batch = context.buildBatchCsvRows([{ id: "rs42", snp, status: "batchComplete", natural: 0, mismatch: 0 }], {});
+  assert.equal(single[1][0], "rs42");
+  assert.equal(single[1][1], "", "the provenance row is not a candidate");
+  assert.equal(single[1][single[0].indexOf("window_bp")], 8);
+  for (const [header, row] of [single, batch]) {
+    assert.equal(row.length, header.length);
+    assert.equal(row[header.indexOf("allele_source")], "ensembl_fallback");
+    assert.equal(row[header.indexOf("allele_fallback_reason")], "UPSTREAM_TIMEOUT");
+    assert.equal(row[header.indexOf("analysis_alleles")], "C/A/T");
+    assert.equal(row[header.indexOf("analyzed_left_flank_bp")], 3);
+    assert.equal(row[header.indexOf("analyzed_right_flank_bp")], 4);
+  }
 });
 
 test("the manual REBASE button uses POST and preserves the catalog on shared cooldown", async () => {

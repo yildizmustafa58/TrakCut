@@ -32,6 +32,9 @@ function harness() {
     "motifOverlapsVariant", "isSnpMaskedByDegeneratePosition", "isLowSpecificityNBlockMotif",
     "catalogCautionKey", "isPrimaryCandidate", "displayedNaturalResults", "supplierText", "paletteIndex",
     "highlightDegenerateMatch", "motifExplanation", "resultForCut", "findNaturalRflp",
+    "findEngineeredCuts", "engineeredProfilesForDesign", "mapDesignChangesToAllele", "mapAllelePosition",
+    "applyAbsoluteChanges", "changesToEitherStrandMotif", "changesToMotif", "indelAlleleDesignPriority",
+    "digestBandsDiffer", "buildMutatedMotif", "scoreMismatchCandidate", "dedupeEngineered",
   ];
   vm.runInContext([...constants, ...names.map(appFunction)].join("\n"), context);
   return context;
@@ -92,6 +95,39 @@ test("natural analysis carries both BsaXI cuts into the reported allele profile"
   assert.equal(hits[0].allele, "A");
   assert.deepEqual(plain(hits[0].cutCoordinates), [11, 41]);
   assert.deepEqual(plain(hits[0].fragments), [30, 15, 11]);
+});
+
+test("engineered HinfI designs check for additional sites beyond the default window", () => {
+  const ctx = harness();
+  const hinf = enzyme("HinfI");
+  const narrow = {
+    alleles: ["A", "T"],
+    flankLeft: `${"A".repeat(29)}G`,
+    flankRight: `ACC${"A".repeat(27)}`,
+  };
+  const wideWithoutExtraSite = {
+    ...narrow,
+    flankLeft: "A".repeat(10) + narrow.flankLeft,
+    flankRight: narrow.flankRight + "A".repeat(10),
+  };
+  const wideWithExtraSite = {
+    ...wideWithoutExtraSite,
+    flankRight: narrow.flankRight + "GACTCAAAAA",
+  };
+
+  const narrowSequence = ctx.alleleSequence(narrow, "A");
+  const wideSequence = ctx.alleleSequence(wideWithExtraSite, "A");
+  assert.equal(narrowSequence.length, 61);
+  assert.equal(wideSequence.length, 81);
+  assert.deepEqual(plain(ctx.findMotifPositions(narrowSequence, hinf.motif)), []);
+  assert.deepEqual(plain(ctx.findMotifPositions(wideSequence, hinf.motif)), [71]);
+
+  const designs = ctx.findEngineeredCuts(narrow, [hinf], 1);
+  assert.equal(designs.length, 1);
+  assert.equal(designs[0].allele, "A");
+  assert.equal(designs[0].motif, "GAATC");
+  assert.equal(ctx.findEngineeredCuts(wideWithoutExtraSite, [hinf], 1).length, 1);
+  assert.equal(ctx.findEngineeredCuts(wideWithExtraSite, [hinf], 1).length, 0);
 });
 
 test("a missing strand cut outside the window does not invent a double-strand break", () => {

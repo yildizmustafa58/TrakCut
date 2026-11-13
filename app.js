@@ -233,6 +233,7 @@ const ANALYSIS_PROVENANCE_COLUMNS = [
   "ensembl_sequence_reported_releases", "ensembl_sequence_retrieved_at_utc", "ensembl_sequence_release_reported_at_utc",
   "sequence_source", "ncbi_sequence_fallback", "ncbi_fallback_reason",
   "rebase_cleavage_release", "rebase_cleavage_retrieved_at_utc", "rebase_cleavage_source_sha256",
+  "allele_source", "allele_fallback_reason", "analysis_alleles", "analyzed_left_flank_bp", "analyzed_right_flank_bp",
 ];
 let showAllNaturalCandidates = false;
 let batchRunning = false;
@@ -484,6 +485,9 @@ const translations = {
     footerReleaseNote: "Gösterilen Ensembl sürümü, veri alımına yakın zamanda hizmetin bildirdiği sürümdür.",
     footerRebaseCount: "REBASE katalog kaydı",
     sourceDbsnpBuild: "RefSNP son güncelleme derlemesi {build}",
+    alleleSource_dbsnp: "Analiz alelleri NCBI dbSNP RefSNP kaydından alındı.",
+    alleleSource_ensembl_fallback: "NCBI RefSNP alınamadı. Analizde Ensembl yedek alel kümesi kullanıldı.",
+    alleleSource_offline: "Analiz alelleri çevrimdışı TrakCut kaydından alındı.",
     sourceEnsemblVariantRelease: "Ensembl varyant kaydı, bildirilen sürüm {release}",
     sourceEnsemblSequenceRelease: "Ensembl komşu dizisi, bildirilen sürüm {release}",
     sourceRetrievedAt: "Alınma zamanı {date} (UTC)",
@@ -754,6 +758,9 @@ const translations = {
     footerReleaseNote: "The Ensembl release is the one reported by the service around retrieval.",
     footerRebaseCount: "REBASE catalog records",
     sourceDbsnpBuild: "RefSNP last update build {build}",
+    alleleSource_dbsnp: "Analysis alleles were taken from the NCBI dbSNP RefSNP record.",
+    alleleSource_ensembl_fallback: "NCBI RefSNP was unavailable. The analysis used the Ensembl fallback allele set.",
+    alleleSource_offline: "Analysis alleles were taken from the offline TrakCut record.",
     sourceEnsemblVariantRelease: "Ensembl variant record, reported release {release}",
     sourceEnsemblSequenceRelease: "Ensembl flanking sequence, reported release {release}",
     sourceRetrievedAt: "Retrieved {date} (UTC)",
@@ -1800,7 +1807,9 @@ function renderResultActions() {
   if (copyButton) copyButton.hidden = !shareableVariantUrl(currentState?.queryId);
   const exportButton = document.querySelector("#downloadResults");
   if (exportButton) exportButton.disabled = !currentState ||
-    (!displayedNaturalResults(currentState.natural).length && !currentState.prioritized.some((item) => item.type === "engineered"));
+    (currentState.snp.alleleSource !== "ensembl_fallback" &&
+      !displayedNaturalResults(currentState.natural).length &&
+      !currentState.prioritized.some((item) => item.type === "engineered"));
 }
 
 async function copyResultLink() {
@@ -1862,6 +1871,8 @@ function analysisProvenanceValues(snp, catalog) {
     snp?.sequenceSource, snp?.sequenceSource ? String(snp.sequenceSource === "ncbi") : "",
     snp?.sequenceSource === "ncbi" ? snp.sequenceFallbackReason || "" : "",
     catalog?.cleavageSource?.release, catalog?.cleavageSource?.retrievedAt, catalog?.cleavageSource?.sha256,
+    snp?.alleleSource, snp?.alleleFallbackReason || "", snp?.alleles?.join("/"),
+    snp?.flankLeft?.length, snp?.flankRight?.length,
   ];
 }
 
@@ -1898,6 +1909,9 @@ function buildAnalysisCsvRows(state, natural, version) {
       design.changeText, scoreValue(design), bands.join(" / "), 0,
       supplierListText(design), "", windowLength, ...metadata,
     ]);
+  }
+  if (rows.length === 1 && snp.alleleSource === "ensembl_fallback") {
+    rows.push([rsId, "", "", "", "", "", "", "", "", "", "", "", referenceSequenceLength(snp), ...metadata]);
   }
   return rows;
 }
@@ -2084,13 +2098,18 @@ async function parseSnpInput(input, flankSize, onProgress = () => {}) {
     try {
       return await fetchSnpFromEnsembl(normalized, flankSize, onProgress);
     } catch (error) {
-      if (snpDatabase[normalized] && !["VARIANT_NOT_FOUND", "REFERENCE_MISMATCH"].includes(error?.code)) {
+      const offline = snpDatabase[normalized];
+      if (offline && !["VARIANT_NOT_FOUND", "REFERENCE_MISMATCH"].includes(error?.code)) {
         return {
-          ...snpDatabase[normalized],
-          region: snpDatabase[normalized].region || { tone: "unavailable", detailKey: "regionFetchFailed" },
+          ...offline,
+          region: offline.region || { tone: "unavailable", detailKey: "regionFetchFailed" },
           usedOfflineFallback: true,
           sequenceSource: "offline",
+          alleleSource: "offline",
+          alleleFallbackReason: error?.code || "UPSTREAM_UNAVAILABLE",
           fallbackReason: error?.code || "",
+          flankLeft: offline.flankLeft.slice(-flankSize),
+          flankRight: offline.flankRight.slice(0, flankSize),
         };
       }
       throw error;
@@ -2110,6 +2129,7 @@ async function parseSnpInput(input, flankSize, onProgress = () => {}) {
     id: "custom",
     isCustom: true,
     sequenceSource: "custom",
+    alleleSource: "custom",
     alleles,
     displayAlleles: alleles,
     referenceAllele: alleles[0],
@@ -2129,8 +2149,8 @@ async function fetchSnpFromEnsembl(rsId, flankSize, onProgress = () => {}) {
   }
 
   const request = fetchSnpFromEnsemblLive(rsId, flankSize, onProgress).then((snp) => {
-    // Do not make a transient annotation failure permanent for same-rsID retries.
-    if (snp.region?.tone === "unavailable" || snp.region?.baseRegion?.tone === "unavailable") {
+    if (snp.alleleSource === "ensembl_fallback" ||
+        snp.region?.tone === "unavailable" || snp.region?.baseRegion?.tone === "unavailable") {
       snpResultCache.delete(cacheKey);
     }
     return snp;
@@ -2154,33 +2174,26 @@ function expectedReferenceSequence(ncbi, mapping) {
 
 async function fetchSnpFromEnsemblLive(rsId, flankSize, onProgress = () => {}) {
   onProgress("loadingVariant", 1);
-  const lookupErrors = [];
-  const optionalLookup = (promise) => promise.catch((error) => {
-    lookupErrors.push(error);
-    return null;
-  });
-  const [fullNcbi, fastNcbiPlacement, variation] = await Promise.all([
-    optionalLookup(withSoftTimeout(fetchNcbiAlleles(rsId), OPTIONAL_REMOTE_TIMEOUT_MS, null)),
-    optionalLookup(withSoftTimeout(fetchJson(`/api/ncbi/placement/${rsId}`, 20000), 15000, null)),
-    optionalLookup(fetchJson(`${ENSEMBL_BASE_URL}/variation/human/${rsId}?`)),
+  // The placement route has the RefSNP allele set without the frequency and gene lookups.
+  const [placementLookup, variationLookup] = await Promise.allSettled([
+    fetchJson(`/api/ncbi/placement/${rsId}`),
+    fetchJson(`${ENSEMBL_BASE_URL}/variation/human/${rsId}?`),
   ]);
-  const fullNcbiIsOffline = /offline/i.test(String(fullNcbi?.source || ""));
-  const preferredNcbi = fullNcbiIsOffline ? fastNcbiPlacement || fullNcbi : fullNcbi || fastNcbiPlacement;
-  const ncbi = preferredNcbi && !preferredNcbi.alleleFrequencies && fastNcbiPlacement?.alleleFrequencies
-    ? { ...preferredNcbi, alleleFrequencies: fastNcbiPlacement.alleleFrequencies }
-    : preferredNcbi;
+  const ncbi = placementLookup.value;
+  const variation = variationLookup.value;
   const ensemblMapping = chooseBestMapping(variation?.mappings || [], ncbi);
   const mapping = ensemblMapping || mappingFromNcbi(ncbi);
 
   if (!mapping) {
     const confirmedEnsemblRecord = variation && (typeof variation.name === "string" || Array.isArray(variation.mappings));
     if (!ncbi && !confirmedEnsemblRecord) {
+      const lookupErrors = [placementLookup.reason, variationLookup.reason];
       // A missing record is only reported when a provider confirmed it. A
       // timeout, 502 or empty response alone is not biological evidence.
-      if (lookupErrors.some((error) => error.code === "VARIANT_NOT_FOUND")) {
+      if (lookupErrors.some((error) => error?.code === "VARIANT_NOT_FOUND")) {
         throw analysisError("VARIANT_NOT_FOUND");
       }
-      throw analysisError(lookupErrors.some((error) => ["UPSTREAM_BUSY", "RATE_LIMITED"].includes(error.code))
+      throw analysisError(lookupErrors.some((error) => ["UPSTREAM_BUSY", "RATE_LIMITED"].includes(error?.code))
         ? "UPSTREAM_BUSY" : "UPSTREAM_UNAVAILABLE");
     }
     throw analysisError("NO_GRCH38_MATCH");
@@ -2254,22 +2267,32 @@ async function fetchSnpFromEnsemblLive(rsId, flankSize, onProgress = () => {}) {
       throw analysisError(busy ? "UPSTREAM_BUSY" : "UPSTREAM_UNAVAILABLE");
     }
   });
-  const genePromise = withSoftTimeout(fetchGeneName(mapping, variation, ncbi), GENE_REMOTE_TIMEOUT_MS, t("geneNotFound"));
+  const enrichmentPromise = ncbi
+    ? withSoftTimeout(fetchNcbiAlleles(rsId).catch(() => null), OPTIONAL_REMOTE_TIMEOUT_MS, null)
+      .then((model) => ncbi.retrievedAtUtc && model?.retrievedAtUtc === ncbi.retrievedAtUtc ? model : null)
+    : Promise.resolve(null);
+  const genePromise = withSoftTimeout(
+    enrichmentPromise.then((model) => fetchGeneName(mapping, variation, model || ncbi)),
+    GENE_REMOTE_TIMEOUT_MS,
+    t("geneNotFound"),
+  );
   const literaturePromise = withSoftTimeout(fetchPubMedLiterature(rsId), OPTIONAL_REMOTE_TIMEOUT_MS, null);
   const regionPromise = withSoftTimeout(fetchFunctionalRegion(mapping), REGION_REMOTE_TIMEOUT_MS, {
     tone: "unavailable",
     detailKey: "optionalRegionTimeout",
   });
-  const [sequenceResult, gene, literature, region] = await Promise.all([
+  const [sequenceResult, gene, literature, region, enrichment] = await Promise.all([
     sequencePromise,
     genePromise,
     literaturePromise,
     regionPromise,
+    enrichmentPromise,
   ]);
   // Sequence coordinates and alleles must come from the same placement. A late
   // NCBI response may differ from Ensembl's span (notably for insertions).
   const resolvedNcbi = sequenceResult.placement || ncbi;
-  const frequencyModel = resolvedNcbi?.alleleFrequencies || ncbi?.alleleFrequencies || null;
+  const frequencyModel = enrichment?.retrievedAtUtc === resolvedNcbi?.retrievedAtUtc && enrichment?.alleleFrequencies
+    ? enrichment.alleleFrequencies : resolvedNcbi?.alleleFrequencies || null;
   const displayedAlleles = parseAlleles(mapping.allele_string);
   const isIndel = resolvedNcbi?.variantType === "indel";
   const ncbiObservedAlleles = !isIndel && resolvedNcbi?.observedAlleles?.length ? resolvedNcbi.observedAlleles : null;
@@ -2324,6 +2347,8 @@ async function fetchSnpFromEnsemblLive(rsId, flankSize, onProgress = () => {}) {
     assembly: sequenceResult.assembly || mapping.assembly_name || resolvedNcbi?.assembly || "",
     sequenceSource: sequenceResult.source,
     sequenceFallbackReason: sequenceResult.fallbackReason || "",
+    alleleSource: resolvedNcbi ? "dbsnp" : "ensembl_fallback",
+    alleleFallbackReason: resolvedNcbi ? "" : placementLookup.reason?.code || "UPSTREAM_UNAVAILABLE",
     gene,
     region: regionWithContext,
     alleles,
@@ -2368,7 +2393,6 @@ function buildAnalysisAlleles(ncbi, displayedAlleles) {
         ncbi.reference,
         ...(ncbi.activeAlternates || []),
         ...(ncbi.alternates || []),
-        ...displayedAlleles,
       ];
   return uniqueAlleleLabels(ordered);
 }
@@ -3918,13 +3942,16 @@ function renderSnp(snp) {
   geneName.textContent = geneDisplayText(snp);
   geneName.title = geneDisplayTitle(snp);
   renderRegion(snp.region);
-  document.querySelector("#alleles").innerHTML = snp.referenceAllele
+  const alleleSummary = snp.referenceAllele
     ? t("alleleSummary", {
         display: alleleListHtml(snp.displayAlleles || snp.alleles, snp.alleleFrequencies),
         reference: escapeHtml(snp.referenceAllele),
         alternate: (snp.alternateAlleles || snp.alleles.slice(1)).map(escapeHtml).join(" / "),
       })
     : alleleListHtml(snp.alleles, snp.alleleFrequencies);
+  const alleleSourceNote = snp.alleleSource && snp.alleleSource !== "custom"
+    ? `<small class="allele-source-note${snp.alleleSource === "dbsnp" ? "" : " is-fallback"}">${escapeHtml(t(`alleleSource_${snp.alleleSource}`))}</small>` : "";
+  document.querySelector("#alleles").innerHTML = alleleSummary + alleleSourceNote;
   document.querySelector("#frequencyMeta").innerHTML = frequencyMetaHtml(snp);
   document.querySelector("#literatureName").textContent = literatureText(snp.literature);
   document.querySelector("#literatureName").title = literatureTitle(snp.literature);
@@ -3994,6 +4021,9 @@ function variantSourceText(snp) {
     regionSource: part.includeRegion && regionDetail(snp.region)
       ? `; ${t("sourceRegion", { label: regionLabel(snp.region), detail: regionDetail(snp.region) })}` : "",
   }).replace(/;\s*$/, "")).join("; ") || snp.source || t("localExample");
+  if (snp.alleleSource === "ensembl_fallback") {
+    return `${t("alleleSource_ensembl_fallback")} ${source}`;
+  }
   return snp.usedOfflineFallback ? `${source}; ${t("liveSourceUnavailable")}` : source;
 }
 

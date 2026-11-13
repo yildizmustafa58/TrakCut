@@ -896,6 +896,17 @@ dd {
   overflow-wrap: anywhere;
 }
 
+.allele-source-note {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.allele-source-note.is-fallback {
+  color: var(--warn);
+}
+
 .allele-frequency .allele-percent {
   color: #58706a;
   font-weight: 500;

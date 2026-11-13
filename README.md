@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.3.1-0f766e">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.3.2-0f766e">
   <img alt="Node" src="https://img.shields.io/badge/node-%3E%3D24-2563eb">
   <img alt="Electron" src="https://img.shields.io/badge/desktop-Electron-7c3aed">
   <img alt="Publisher" src="https://img.shields.io/badge/publisher-Y%C4%B1ld%C4%B1zLab-f97316">
@@ -63,7 +63,11 @@ The 722-record bundled catalog keeps the supplier snapshot saved on 2026-09-30. 
 
 The default commercial filter also excludes motifs of one or two bases and a conservative list of known modification-dependent enzymes (for example [DpnI](https://www.neb.com/en/faqs/what-s-the-difference-between-dpni-dpnii-mboi-and-sau3ai), [MspJI/FspEI/LpnPI](https://www.neb.com/en-us/products/restriction-endonucleases/hf-nicking-master-mix-time-saver-other/restriction-enzymes-for-epigenetic-analysis-epimark-validated), [SgeI](https://www.thermofisher.com/order/catalog/product/es/en/ER2211), and [SibEnzyme's methyl-directed enzymes](https://sibenzyme.com/wp-content/uploads/pdf/1md-dna-endonucleases.pdf)). This is not a comprehensive methylation screen. The exploratory view keeps those natural motif matches visible on request but does not produce a predicted digest for known modification-dependent enzymes. Catalog supplier names do not guarantee current stock or validate chemistry. The mismatch score is a heuristic for ordering candidate site changes, not a primer-quality or thermodynamic score.
 
+The engineered-site filter looks for recognition motifs across the complete analyzed window of each allele. An extra motif inside that window can exclude a candidate even if it falls outside the experimental PCR product. Offline rsID records can only provide the flanking bases stored in the catalog. If the product sequence is known, it can be entered as a custom variant with the polymorphism marked in brackets.
+
 The single-analysis CSV respects the active natural filter and scan depth and expands natural groups by allele and motif position. It includes the assembly (when known), scan settings, source, and catalog date without exporting a user's raw custom sequence. Share links contain only a public rsID. Batch rows identify offline fallback and failed queries separately; the batch stops rather than sending remaining IDs after a reported provider rate limit.
+
+The live rsID lookup waits for the primary NCBI dbSNP RefSNP placement within the 55-second browser request timeout. Optional frequency and gene lookup results do not determine which alleles are analyzed. When the primary RefSNP placement is unavailable and the analysis uses Ensembl alleles, TrakCut labels the fallback in the summary and rechecks RefSNP on the next submission. Both CSV formats record the allele source, fallback reason, analyzed allele set, and actual left and right flank lengths. A single-analysis export with Ensembl fallback retains these fields even when the current filters yield no candidates.
 
 For validation, each batch reports the number processed, excluded after a reference mismatch, using the placement-checked NCBI sequence fallback, using that fallback after an Ensembl reference mismatch, and using an offline variant record. A mismatch recovered by NCBI is not an exclusion. The NCBI count describes the sequence used, including cached results; it is not a count of network requests. Interrupted or unsent IDs are not counted as exclusions. The complete batch CSV records the sequence source, fallback reason and stable error code for each row, as well as the UTC batch start and full-batch totals. The separate exclusions CSV contains only failed rows with their explanation and preserves the same totals. Save the complete CSV for every run: batches contain at most 10 unique IDs, so a larger cohort requires multiple batches; reconcile duplicates and interrupted queries when combining them. These records do not by themselves establish results for an unperformed validation run.
 
@@ -103,7 +107,7 @@ Electron 42.11.16 addresses [GHSA-jr5w-w6x2-84p9](https://github.com/electron/el
 The Windows installer is written to:
 
 ```text
-release/TrakCut-Setup-0.3.1.exe
+release/TrakCut-Setup-0.3.2.exe
 ```
 
 ## GitHub + Render Deployment
@@ -199,14 +203,14 @@ In the interface, use the refresh icon beside the enzyme set selector. Catalog G
 
 The desktop app can check a GitHub-hosted manifest from `About > Check for updates`.
 
-1. Create a GitHub Release such as `v0.3.1`.
-2. Upload the signed `release/TrakCut-Setup-0.3.1.exe` to that release.
+1. Create a GitHub Release such as `v0.3.2`.
+2. Upload the signed `release/TrakCut-Setup-0.3.2.exe` to that release.
 3. Copy `latest.example.json` to `latest.json`.
-4. Keep the manifest at `main/latest.json` in the `yildizmustafa58/TrakCut` repository. Its download and release page must both point to the matching `v0.3.1` release and `TrakCut-Setup-0.3.1.exe` installer; the checker rejects mismatched versions and filenames.
+4. Keep the manifest at `main/latest.json` in the `yildizmustafa58/TrakCut` repository. Its download and release page must both point to the matching `v0.3.2` release and `TrakCut-Setup-0.3.2.exe` installer; the checker rejects mismatched versions and filenames.
 5. Calculate the installer checksum and place its 64-character SHA-256 hex value in `sha256`:
 
 ```powershell
-Get-FileHash .\release\TrakCut-Setup-0.3.1.exe -Algorithm SHA256
+Get-FileHash .\release\TrakCut-Setup-0.3.2.exe -Algorithm SHA256
 ```
 
 6. Put the raw GitHub URL of `latest.json` into `package.json` under:
@@ -228,7 +232,7 @@ Run `npm run provenance` to create a uniquely named JSON record under `release/`
 For optional HMAC authentication, set `TRAKCUT_PROVENANCE_HMAC_KEY` to the base64 encoding of at least 32 cryptographically random bytes from your secret store. Keep this key outside the repository and application. Verify a saved record with:
 
 ```text
-npm run provenance -- --verify "release/TrakCut-Provenance-0.3.1-<record-id>.json"
+npm run provenance -- --verify "release/TrakCut-Provenance-0.3.2-<record-id>.json"
 ```
 
 The HMAC authenticates the recorded JSON to a holder of the same secret; it is not a public-key signature, an independent timestamp, or proof of authorship. The recorded UTC time is supplied by the build computer. Independent timestamping, DOI publication, signed Git commits, and formal registration are separate actions and are not performed by this script. Institutional or contractual rights must be established separately; the [official Turkish copyright office guidance](https://telifhaklari.ktb.gov.tr/TR-332392/istege-bagli-kayit-tescil-islemi-nedir.html) describes optional registration as a declarative record, not a grant of rights.

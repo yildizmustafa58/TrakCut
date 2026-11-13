@@ -11,14 +11,14 @@ Bu yönergelerdeki komutlar Terminal’de çalıştırılır. Kurulum dosyası �
 Ubuntu veya Debian tabanlı bir sistemde, indirilen `.deb` dosyasının bulunduğu klasörde şu komutu çalıştırın. Dosya adını indirdiğiniz sürümle eşleştirin.
 
 ```bash
-sudo apt install ./TrakCut-0.3.1-linux-x64.deb
+sudo apt install ./TrakCut-0.3.2-linux-x64.deb
 ```
 
 Kurulumdan sonra uygulama menüsünde TrakCut’u açın. AppImage dosyasını kullanmak için:
 
 ```bash
-chmod +x TrakCut-0.3.1-linux-x64.AppImage
-./TrakCut-0.3.1-linux-x64.AppImage
+chmod +x TrakCut-0.3.2-linux-x64.AppImage
+./TrakCut-0.3.2-linux-x64.AppImage
 ```
 
 GitHub’dan indirilen AppImage dosyasına çalıştırma izni verilmesi gerekir. AppImage’ın açılması Linux dağıtımının FUSE ve masaüstü ortamı desteğine bağlıdır.

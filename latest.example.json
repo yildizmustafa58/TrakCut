@@ -1,7 +1,7 @@
 {
-  "version": "0.3.1",
-  "downloadUrl": "https://github.com/yildizmustafa58/TrakCut/releases/download/v0.3.1/TrakCut-Setup-0.3.1.exe",
-  "releaseUrl": "https://github.com/yildizmustafa58/TrakCut/releases/tag/v0.3.1",
+  "version": "0.3.2",
+  "downloadUrl": "https://github.com/yildizmustafa58/TrakCut/releases/download/v0.3.2/TrakCut-Setup-0.3.2.exe",
+  "releaseUrl": "https://github.com/yildizmustafa58/TrakCut/releases/tag/v0.3.2",
   "sha256": "REPLACE_WITH_64_CHARACTER_SHA256",
-  "notes": "Self-hosted typography, lighter logo-aligned interface, mobile-first search and result cards, computational candidate summary, consistent single-enzyme gel simulation with PNG export, staged loading, accessible retry and print layouts."
+  "notes": "RefSNP allele lookup waits for the primary placement and records the analyzed alleles, data source and actual flanks in CSV. Ensembl allele fallback is labeled and can be retried."
 }
