@@ -1,0 +1,41 @@
+name: TrakCut private release
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: Successful TrakCut desktop packages run to preserve
+        required: true
+        default: "46620240892"
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: trakcut-private-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'yildizmustafa58/TrakCut' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Check out release tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: Preserve verified packages in a private prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+        run: node scripts/publish-private-release.cjs
