@@ -1918,6 +1918,42 @@ td:nth-child(9),
   overflow-wrap: anywhere;
 }
 
+.resource-links, .citation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.resource-links { margin-bottom: 12px; }
+.resource-links a, .citation-actions a { text-decoration: none; }
+.citation-dialog {
+  width: min(860px, calc(100% - 32px));
+  max-height: calc(100dvh - 40px);
+  overflow: auto;
+  padding: 24px;
+  color: var(--ink);
+  background: var(--surface, #fff);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+.citation-dialog::backdrop { background: rgb(9 31 24 / 60%); }
+.citation-dialog .about-head { gap: 16px; }
+.citation-dialog h2 { margin: 0; }
+.citation-dialog h3 { margin: 0 0 8px; font-size: 16px; }
+.citation-dialog label { display: block; margin-top: 16px; }
+.citation-dialog select { width: 100%; margin-top: 8px; min-height: 44px; }
+.citation-dialog p { line-height: 1.6; }
+.citation-formats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.citation-formats section { min-width: 0; border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+.citation-formats pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.6 "Roboto Mono", monospace; margin: 0; }
+.citation-dialog button, .resource-links button, .resource-links a { min-height: 44px; }
+@media (max-width: 620px) {
+  .citation-formats { grid-template-columns: 1fr; }
+  .citation-dialog { padding: 16px; }
+}
+
 @media (max-width: 900px) {
   .hero,
   .workspace {

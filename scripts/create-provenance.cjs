@@ -65,13 +65,19 @@ function createRecord(requireInstaller) {
   const metadata = JSON.parse(fs.readFileSync(path.join(projectRoot, "package.json"), "utf8"));
   const sourcePaths = [
     "LICENSE", "README.md", "app.js", "server.js", "styles.css", "index.html",
-    "electron/main.cjs", "package.json", "package-lock.json", "scripts/create-provenance.cjs",
+    "electron/main.cjs", "CITATION.cff", "package.json", "package-lock.json", "scripts/create-provenance.cjs",
     ...assetFiles(path.join(projectRoot, "assets")),
   ].sort();
   const files = sourcePaths.map(digestFile);
   const installerPath = `release/TrakCut-Setup-${metadata.version}.exe`;
   const hasInstaller = fs.existsSync(path.join(projectRoot, installerPath));
   if (requireInstaller && !hasInstaller) throw new Error("Expected versioned Windows installer is missing");
+  const artifactPattern = new RegExp(`^TrakCut-(?:Setup-|Test-)?${metadata.version.replaceAll(".", "\\.")}(?:[-.].*)?\\.(?:exe|dmg|AppImage|deb)$`);
+  const releaseDirectory = path.join(projectRoot, "release");
+  const artifacts = fs.existsSync(releaseDirectory)
+    ? fs.readdirSync(releaseDirectory, { withFileTypes: true })
+      .filter(entry => entry.isFile() && artifactPattern.test(entry.name))
+      .map(entry => digestFile(`release/${entry.name}`)) : [];
   const payload = {
     schemaVersion: 1,
     application: "TrakCut",
@@ -82,7 +88,7 @@ function createRecord(requireInstaller) {
     git: gitState(),
     sourceTreeSha256: crypto.createHash("sha256").update(JSON.stringify(files)).digest("hex"),
     files,
-    artifacts: hasInstaller ? [digestFile(installerPath)] : [],
+    artifacts,
   };
   return { payload, authentication: authenticatePayload(payload, readHmacKey(process.env.TRAKCUT_PROVENANCE_HMAC_KEY)) };
 }

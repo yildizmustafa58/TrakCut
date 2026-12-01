@@ -13,6 +13,9 @@ const allowedExternalHosts = new Set([
   "github.com",
   "raw.githubusercontent.com",
   "objects.githubusercontent.com",
+  "doi.org",
+  "zenodo.org",
+  "trakcut.onrender.com",
 ]);
 
 function isAllowedExternalUrl(url) {

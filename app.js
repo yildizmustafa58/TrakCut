@@ -1764,7 +1764,7 @@ function enzymeSourceText(catalog = catalogProvenance()) {
 
 function renderSiteData() {
   setText("#footerVersion", siteData.version || "—");
-  setText("#citationVersion", siteData.version ? ` (Version ${siteData.version})` : "");
+  window.TrakCutCitation?.update({ version: siteData.version, language: currentLanguage });
   const catalog = currentState ? currentState.catalog : catalogProvenance();
   const date = catalog?.date;
   const pinned = siteData.rebasePinned || enzymeCatalogPinned;

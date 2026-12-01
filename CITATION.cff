@@ -1,11 +1,22 @@
 cff-version: 1.2.0
-message: "Please cite this software using the following metadata."
+message: "Please cite the version used in your study. DOI 10.5281/zenodo.24710925 identifies the archived 0.3.4 release; it does not identify this later version."
 type: software
 title: "TrakCut: Restriction-site screening for SNP and indel PCR-RFLP"
 authors:
   - family-names: Yildiz
     given-names: Mustafa
-version: "0.3.4"
-date-released: "2026-11-13"
+version: "0.3.5"
+date-released: "2026-12-01"
 url: "https://trakcut.onrender.com/"
 repository-code: "https://github.com/yildizmustafa58/TrakCut"
+references:
+  - type: software
+    title: "TrakCut: Restriction-site screening for SNP and indel PCR-RFLP"
+    authors:
+      - family-names: Yildiz
+        given-names: Mustafa
+    version: "0.3.4"
+    year: 2026
+    publisher:
+      name: Zenodo
+    doi: "10.5281/zenodo.24710925"

@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.3.4-0f766e">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.3.5-0f766e">
   <img alt="Node" src="https://img.shields.io/badge/node-%3E%3D24-2563eb">
   <img alt="Electron" src="https://img.shields.io/badge/desktop-Electron-7c3aed">
   <img alt="Publisher" src="https://img.shields.io/badge/publisher-Y%C4%B1ld%C4%B1zLab-f97316">
@@ -104,12 +104,12 @@ Windows packaging is configured to fail rather than emit an unsigned installer. 
 GitHub Actions runs `npm test` for each push and pull request. Dependabot checks npm dependencies and GitHub Actions weekly.
 The CI actions are pinned to verified commit SHAs; checkout credentials are not persisted. The keep-alive workflow has no repository token permissions.
 
-Electron 42.11.16 addresses [GHSA-jr5w-w6x2-84p9](https://github.com/electron/electron/security/advisories/GHSA-jr5w-w6x2-84p9) without changing major version. The 42 line is [past support](https://releases.electronjs.org/schedule); qualify a supported Electron line and run desktop/signed-install tests before a new public installer release. Review development advisories separately from `npm audit --omit=dev`, which covers the web server's production npm dependencies, not the packaged Electron runtime.
+The earlier Electron 42.11.16 addressed [GHSA-jr5w-w6x2-84p9](https://github.com/electron/electron/security/advisories/GHSA-jr5w-w6x2-84p9) without changing major version. Desktop packaging now pins Electron 45.5.0, a supported stable line. Test installers are explicitly named `TrakCut-Test-*`; production Windows and Mac build commands still require signing. Platform build success does not replace testing on end-user machines. Review development advisories separately from `npm audit --omit=dev`, which covers the web server's production npm dependencies, not the packaged Electron runtime.
 
 The Windows installer is written to:
 
 ```text
-release/TrakCut-Setup-0.3.4.exe
+release/TrakCut-Setup-0.3.5.exe
 ```
 
 ## GitHub + Render Deployment
@@ -207,14 +207,14 @@ In the interface, use the refresh icon beside the enzyme set selector. Catalog G
 
 The desktop app can check a GitHub-hosted manifest from `About > Check for updates`.
 
-1. Create a GitHub Release such as `v0.3.4`.
-2. Upload the signed `release/TrakCut-Setup-0.3.4.exe` to that release.
+1. Create a GitHub Release such as `v0.3.5`.
+2. Upload the signed `release/TrakCut-Setup-0.3.5.exe` to that release.
 3. Copy `latest.example.json` to `latest.json`.
-4. Keep the manifest at `main/latest.json` in the `yildizmustafa58/TrakCut` repository. Its download and release page must both point to the matching `v0.3.4` release and `TrakCut-Setup-0.3.4.exe` installer; the checker rejects mismatched versions and filenames.
+4. Keep the manifest at `main/latest.json` in the `yildizmustafa58/TrakCut` repository. Its download and release page must both point to the matching `v0.3.5` release and `TrakCut-Setup-0.3.5.exe` installer; the checker rejects mismatched versions and filenames.
 5. Calculate the installer checksum and place its 64-character SHA-256 hex value in `sha256`:
 
 ```powershell
-Get-FileHash .\release\TrakCut-Setup-0.3.4.exe -Algorithm SHA256
+Get-FileHash .\release\TrakCut-Setup-0.3.5.exe -Algorithm SHA256
 ```
 
 6. Put the raw GitHub URL of `latest.json` into `package.json` under:
@@ -238,7 +238,7 @@ Run `npm run provenance` to create a uniquely named JSON record under `release/`
 For optional HMAC authentication, set `TRAKCUT_PROVENANCE_HMAC_KEY` to the base64 encoding of at least 32 cryptographically random bytes from your secret store. Keep this key outside the repository and application. Verify a saved record with:
 
 ```text
-npm run provenance -- --verify "release/TrakCut-Provenance-0.3.4-<record-id>.json"
+npm run provenance -- --verify "release/TrakCut-Provenance-0.3.5-<record-id>.json"
 ```
 
 The HMAC authenticates the recorded JSON to a holder of the same secret; it is not a public-key signature, an independent timestamp, or proof of authorship. The recorded UTC time is supplied by the build computer. Independent timestamping, DOI publication, signed Git commits, and formal registration are separate actions and are not performed by this script. Institutional or contractual rights must be established separately; the [official Turkish copyright office guidance](https://telifhaklari.ktb.gov.tr/TR-332392/istege-bagli-kayit-tescil-islemi-nedir.html) describes optional registration as a declarative record, not a grant of rights.
@@ -251,3 +251,24 @@ Trakya University, Faculty of Medicine, Department of Biophysics
 22030 AD Merkez/Edirne, Turkiye  
 
 To publish a contact, set `TRAKCUT_PUBLIC_CONTACT` in the hosting environment to an approved, maintained institutional address. Set `TRAKCUT_SECURITY_EXPIRES` to an actual UTC expiry in `YYYY-MM-DDTHH:MM:SSZ` format, no more than 365 days in the future, and renew it before expiry. With valid values the HTTPS host serves [RFC 9116](https://www.rfc-editor.org/rfc/rfc9116.html) `/.well-known/security.txt` with `Contact`, `Expires`, `Preferred-Languages`, and a production `Canonical` URL. The page does not publish a personal address by default; the security endpoint returns 404 until these settings are valid. Do not use an unmonitored placeholder address.
+
+
+## Windows, macOS and Linux installation
+
+See the [desktop installation index](deploy/desktop/README.md) and the individual [Windows](deploy/desktop/WINDOWS.md), [macOS](deploy/desktop/MACOS.md), and [Linux](deploy/desktop/LINUX.md) guides. The web interface links to a [bilingual installation guide](https://trakcut.onrender.com/assets/installation.html?lang=en). These describe package selection, SHA-256 verification, installation, first-run checks, updates, uninstalling, and running the local web server from source.
+
+The **TrakCut desktop packages** Actions workflow builds Windows x64 NSIS, Linux x64 AppImage/deb, and separate Apple Silicon and Intel DMGs on their native runners. Windows and Mac artifacts are pilot builds without a trusted publisher certificate; their filenames contain `Test`. Artifacts contain guides, checksums, and provenance and expire after 14 days. Access to this private repository is required. The workflow does not publish a GitHub Release or create a version tag. Production signing remains separately configured.
+
+## How to cite
+
+Cite the software version actually used. The **How to cite** panel provides APA, Vancouver, BibTeX and EndNote, copying and `.txt`/`.bib`/`.enw` downloads. It distinguishes the current runtime version from the frozen archive. `CITATION.cff` describes the current repository version and references the older archive separately.
+
+For the archived **0.3.4** source used in manuscript validation:
+
+> Yildiz, M. (2026). TrakCut: Restriction-site screening for SNP and indel PCR-RFLP (Version 0.3.4) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.24710925
+
+For the current **0.3.5** distribution:
+
+> Yildiz, M. (2026). TrakCut: Restriction-site screening for SNP and indel PCR-RFLP (Version 0.3.5) [Computer software]. YıldızLab. https://github.com/yildizmustafa58/TrakCut
+
+DOI `10.5281/zenodo.24710925` identifies only the archived 0.3.4 source at commit `e4a1f850ebcec42c8c413d43e570646a07490270`. It must not be presented as the version DOI for 0.3.5. The Zenodo files remain restricted. The 0.3.5 update changes packaging, runtime, documentation and citation controls; scientific analysis functions and the bundled enzyme catalog are unchanged from that archive.

@@ -1,6 +1,6 @@
 {
   "name": "trakcut",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "description": "TrakCut SNP-RFLP design platform.",
   "homepage": "https://trakcut.onrender.com/",
   "private": true,
@@ -22,15 +22,21 @@
     "dist": "electron-builder --win nsis --publish never",
     "dist:linux": "electron-builder --linux AppImage deb --publish never",
     "dist:mac": "electron-builder --mac dmg --publish never",
-    "dist:mac:test": "electron-builder --mac dmg --publish never -c.mac.forceCodeSigning=false",
+    "dist:mac:test": "electron-builder --mac dmg --publish never -c.mac.forceCodeSigning=false -c.mac.identity=- -c.mac.hardenedRuntime=false -c.mac.notarize=false -c.mac.artifactName=TrakCut-Test-${version}-mac-${arch}.${ext}",
     "postdist": "node scripts/create-provenance.cjs --require-installer",
-    "provenance": "node scripts/create-provenance.cjs"
+    "provenance": "node scripts/create-provenance.cjs",
+    "dist:win:test": "electron-builder --win nsis --x64 --publish never -c.win.forceCodeSigning=false -c.win.artifactName=TrakCut-Test-${version}-windows-${arch}.${ext}",
+    "postdist:win:test": "node scripts/create-provenance.cjs",
+    "postdist:linux": "node scripts/create-provenance.cjs",
+    "postdist:mac": "node scripts/create-provenance.cjs",
+    "postdist:mac:test": "node scripts/create-provenance.cjs",
+    "package:checksums": "node scripts/package-checksums.cjs"
   },
   "engines": {
     "node": ">=24.0.0"
   },
   "devDependencies": {
-    "electron": "42.11.16",
+    "electron": "45.5.0",
     "electron-builder": "^26.17.0"
   },
   "overrides": {
@@ -53,15 +59,20 @@
       "server.js",
       "electron/**/*",
       "assets/**/*",
-      "package.json"
+      "package.json",
+      "CITATION.cff"
     ],
     "win": {
       "target": "nsis",
       "icon": "assets/trackcut.ico",
-      "legalTrademarks": "TrakCut is developed and maintained by Mustafa Yildiz."
+      "legalTrademarks": "TrakCut is developed and maintained by Mustafa Yildiz.",
+      "forceCodeSigning": true
     },
     "linux": {
-      "target": ["AppImage", "deb"],
+      "target": [
+        "AppImage",
+        "deb"
+      ],
       "artifactName": "TrakCut-${version}-linux-${arch}.${ext}",
       "icon": "assets/favicon.svg",
       "category": "Science",
@@ -70,10 +81,15 @@
       "forceCodeSigning": false
     },
     "mac": {
-      "target": ["dmg"],
+      "target": [
+        "dmg"
+      ],
       "artifactName": "TrakCut-${version}-mac-${arch}.${ext}",
       "icon": "assets/favicon.svg",
-      "category": "public.app-category.education"
+      "category": "public.app-category.education",
+      "forceCodeSigning": true,
+      "darkModeSupport": true,
+      "minimumSystemVersion": "13.0"
     },
     "nsis": {
       "oneClick": false,
@@ -98,6 +114,15 @@
         "publisher": "YıldızLab",
         "updateManifestUrl": ""
       }
-    }
+    },
+    "extraResources": [
+      {
+        "from": "deploy/desktop",
+        "to": "installation-guides",
+        "filter": [
+          "**/*.md"
+        ]
+      }
+    ]
   }
 }

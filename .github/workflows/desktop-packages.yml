@@ -2,9 +2,22 @@ name: TrakCut desktop packages
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - package.json
+      - package-lock.json
+      - electron/**
+      - deploy/desktop/**
+      - scripts/package-checksums.cjs
+      - .github/workflows/desktop-packages.yml
 
 permissions:
   contents: read
+
+concurrency:
+  group: desktop-packages-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   package:
@@ -12,15 +25,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - os: windows-2025
+            package: windows-x64-test
+            command: npm run dist:win:test
           - os: ubuntu-24.04
             package: linux-x64
-            command: npm run dist:linux
+            command: npm run dist:linux -- --x64
           - os: macos-15
-            package: mac-arm64
-            command: npm run dist:mac:test
+            package: mac-arm64-test
+            command: npm run dist:mac:test -- --arm64
           - os: macos-15-intel
-            package: mac-x64
-            command: npm run dist:mac:test
+            package: mac-x64-test
+            command: npm run dist:mac:test -- --x64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
@@ -46,13 +62,24 @@ jobs:
       - name: Build desktop packages
         run: ${{ matrix.command }}
 
-      - name: Upload test packages
+      - name: Write SHA-256 checksums
+        run: npm run package:checksums
+
+      - name: Include installation guides
+        shell: bash
+        run: cp deploy/desktop/*.md release/
+
+      - name: Upload packages and guides
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: TrakCut-${{ matrix.package }}
           path: |
+            release/*.exe
             release/*.AppImage
             release/*.deb
             release/*.dmg
+            release/SHA256SUMS-*.txt
+            release/TrakCut-Provenance-*.json
+            release/*.md
           if-no-files-found: error
           retention-days: 14

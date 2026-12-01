@@ -19,7 +19,7 @@
     <meta name="copyright" content="Copyright © 2026 Mustafa Yildiz. All rights reserved." />
     <meta name="application-owner" content="TrakCut is developed and maintained by Mustafa Yildiz, YıldızLab." />
     <title>TrakCut | SNP-RFLP Design Platform</title>
-    <link rel="stylesheet" href="styles.css?v=0.3.4" />
+    <link rel="stylesheet" href="styles.css?v=0.3.5" />
   </head>
   <body>
     <main class="app-shell">
@@ -100,6 +100,10 @@
         </form>
       </section>
 
+      <nav class="resource-links" aria-label="Software resources">
+        <button class="secondary-action ghost" type="button" data-citation-open data-citation-label="title" disabled>How to cite</button>
+        <a class="secondary-action ghost" href="assets/installation.html?lang=en" data-install-guide>Installation guide · Windows / macOS / Linux</a>
+      </nav>
       <details class="batch-panel">
         <summary data-i18n="batchTitle">Batch rsID analysis</summary>
         <form id="batchForm">
@@ -315,7 +319,12 @@
         <p id="footerRebasePinned" hidden></p>
         <section class="software-citation" aria-labelledby="citationTitle">
           <h2 id="citationTitle" data-i18n="citationTitle">How to cite</h2>
-          <p>Yildiz, M. (2026). <cite>TrakCut: Restriction-site screening for SNP and indel PCR-RFLP</cite><span id="citationVersion"></span> [Computer software]. <a href="https://trakcut.onrender.com/">https://trakcut.onrender.com/</a></p>
+          <p id="citationSummary"></p>
+          <p><a href="https://doi.org/10.5281/zenodo.24710925" target="_blank" rel="noopener">DOI · 10.5281/zenodo.24710925</a></p>
+          <div class="citation-actions">
+            <button type="button" class="secondary-action" data-citation-open data-citation-label="open" disabled>Citation formats and downloads</button>
+            <a class="secondary-action ghost" href="assets/installation.html?lang=en" data-install-guide>Installation guide · Windows / macOS / Linux</a>
+          </div>
         </section>
       </footer>
     </main>
@@ -359,7 +368,24 @@
       </section>
     </div>
 
-    <script src="app.js?v=0.3.4"></script>
+    <dialog id="citationDialog" class="citation-dialog" aria-labelledby="citationDialogTitle" aria-describedby="citationNote">
+      <div class="about-head">
+        <h2 id="citationDialogTitle" data-citation-label="title">How to cite</h2>
+        <button type="button" id="citationClose" class="secondary-action" data-citation-label="close">Close</button>
+      </div>
+      <label for="citationRelease" data-citation-label="select">Version to cite</label>
+      <select id="citationRelease"><option value="archive">Zenodo archive</option><option value="current" disabled>Running version</option></select>
+      <p id="citationNote"></p>
+      <div class="citation-formats">
+        <section><h3>APA</h3><pre id="citation-apa"></pre><div class="citation-actions"><button class="secondary-action" type="button" data-citation-copy="apa" data-citation-label="copy">Copy</button><button class="secondary-action ghost" type="button" data-citation-download="apa"><span data-citation-label="download">Download</span> .txt</button></div></section>
+        <section><h3>Vancouver</h3><pre id="citation-vancouver"></pre><div class="citation-actions"><button class="secondary-action" type="button" data-citation-copy="vancouver" data-citation-label="copy">Copy</button><button class="secondary-action ghost" type="button" data-citation-download="vancouver"><span data-citation-label="download">Download</span> .txt</button></div></section>
+        <section><h3>BibTeX</h3><pre id="citation-bibtex"></pre><div class="citation-actions"><button class="secondary-action" type="button" data-citation-copy="bibtex" data-citation-label="copy">Copy</button><button class="secondary-action ghost" type="button" data-citation-download="bibtex"><span data-citation-label="download">Download</span> .bib</button></div></section>
+        <section><h3>EndNote</h3><pre id="citation-endnote"></pre><div class="citation-actions"><button class="secondary-action" type="button" data-citation-copy="endnote" data-citation-label="copy">Copy</button><button class="secondary-action ghost" type="button" data-citation-download="endnote"><span data-citation-label="download">Download</span> .enw</button></div></section>
+      </div>
+      <p id="citationStatus" role="status" aria-live="polite"></p>
+    </dialog>
+    <script src="assets/citation-tools.js?v=0.3.5"></script>
+    <script src="app.js?v=0.3.5"></script>
   </body>
 </html>
 
