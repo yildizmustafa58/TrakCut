@@ -80,7 +80,7 @@ Roboto and Roboto Mono are distributed under their separate SIL Open Font Licens
 Use Node.js 24 LTS or newer.
 
 ```bash
-npm install
+npm ci --omit=dev
 npm start
 ```
 
@@ -92,14 +92,14 @@ http://127.0.0.1:4173/index.html
 
 ## Desktop Build
 
-For Linux and macOS desktop packages, installation steps, and the manually started GitHub Actions build, see [Linux ve macOS kurulum yönergeleri](deploy/desktop/README.md).
+For Windows, Linux and macOS packages, see the [desktop installation guides](deploy/desktop/README.md). GitHub Actions builds packages on an eligible push to main or a manual workflow dispatch.
 
 ```bash
-npm install
+npm ci
 npm run dist
 ```
 
-Windows packaging is configured to fail rather than emit an unsigned installer. Keep the `.pfx` outside the repository, then provide `WIN_CSC_LINK` and `WIN_CSC_KEY_PASSWORD` as environment variables before running the build. Do not commit the certificate or its password. The installer is signed only when a valid code-signing certificate is available. Azure Trusted Signing also requires an Azure signing account/profile and its authentication secrets; those account-specific values must be configured separately and must not be committed.
+Production Windows packaging (`npm run dist`) requires a publisher signature. The separate `npm run dist:win:test` command creates an explicitly named unsigned pilot installer. Keep the `.pfx` outside the repository, then provide `WIN_CSC_LINK` and `WIN_CSC_KEY_PASSWORD` as environment variables before running the build. Do not commit the certificate or its password. The installer is signed only when a valid code-signing certificate is available. Azure Trusted Signing also requires an Azure signing account/profile and its authentication secrets; those account-specific values must be configured separately and must not be committed.
 
 GitHub Actions runs `npm test` for each push and pull request. Dependabot checks npm dependencies and GitHub Actions weekly.
 The CI actions are pinned to verified commit SHAs; checkout credentials are not persisted. The keep-alive workflow has no repository token permissions.
@@ -229,7 +229,7 @@ The checker only accepts the exact TrakCut repository and only exposes a downloa
 
 ## Attribution and Release Records
 
-The web footer shows the software citation for the running version. This repository also includes [CITATION.cff](CITATION.cff).
+The web footer links to the frozen Zenodo citation; the citation panel lets the reader select either the archived release or the running version. This repository also includes [CITATION.cff](CITATION.cff).
 
 The original TrakCut code carries the existing Mustafa Yildiz attribution and the rights-reservation notice in `LICENSE`. Third-party software and scientific data retain their own terms. JavaScript delivered to a browser remains readable; copyright headers are attribution, not a technical method of hiding client code.
 
