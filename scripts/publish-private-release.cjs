@@ -95,7 +95,8 @@ async function main() {
   if (existingTag && (existingTag.object.type !== "commit" || existingTag.object.sha !== run.head_sha)) {
     throw new Error("Existing release tag refers to a different source commit; it will not be moved");
   }
-  const existingRelease = optionalApi(`repos/${repository}/releases/tags/${tag}`);
+  const existingRelease = optionalApi(`repos/${repository}/releases/tags/${tag}`) ||
+    api(`repos/${repository}/releases?per_page=100`).find(item => item.tag_name === tag);
   if (existingRelease && existingRelease.target_commitish !== run.head_sha) {
     throw new Error("Existing release has a different source target; it will not be replaced");
   }
@@ -177,11 +178,15 @@ async function main() {
   const notesFile = path.join(work, "release-notes.txt");
   fs.writeFileSync(notesFile, notes);
   assertPrivate();
+  let release = existingRelease;
   if (!existingRelease) {
-    gh(["release", "create", tag, "--repo", repository, "--target", run.head_sha,
-      "--title", `TrakCut ${version} — Private pilot`, "--notes-file", notesFile, "--draft", "--prerelease"]);
+    const payloadFile = path.join(work, "create-draft.json");
+    fs.writeFileSync(payloadFile, JSON.stringify({ tag_name: tag, target_commitish: run.head_sha,
+      name: `TrakCut ${version} — Private pilot`, body: notes, draft: true, prerelease: true, make_latest: "false" }));
+    release = JSON.parse(gh(["api", "--method", "POST", `repos/${repository}/releases`, "--input", payloadFile]));
   }
-  let release = api(`repos/${repository}/releases/tags/${tag}`);
+  const releaseEndpoint = `repos/${repository}/releases/${release.id}`;
+  release = api(releaseEndpoint);
   const remoteAssets = new Map(release.assets.map(item => [item.name, item]));
   const unexpected = release.assets.filter(item => !prepared.has(item.name));
   if (unexpected.length) throw new Error("Existing release includes unexpected assets; no files will be deleted");
@@ -195,14 +200,14 @@ async function main() {
     gh(["release", "upload", tag, path.join(output, item.name), "--repo", repository]);
     console.log(`Uploaded ${item.name}`);
   }
-  release = api(`repos/${repository}/releases/tags/${tag}`);
+  release = api(releaseEndpoint);
   if (release.assets.length !== prepared.size || release.assets.some(item => item.state !== "uploaded" ||
       item.digest !== `sha256:${prepared.get(item.name)?.sha256}` || item.size !== prepared.get(item.name)?.size)) {
     throw new Error("Uploaded release assets did not verify; draft is left unpublished");
   }
   assertPrivate();
   if (release.draft) gh(["release", "edit", tag, "--repo", repository, "--draft=false", "--prerelease", "--latest=false"]);
-  release = api(`repos/${repository}/releases/tags/${tag}`);
+  release = api(releaseEndpoint);
   if (release.draft || !release.prerelease) throw new Error("Private pilot release was not published correctly");
   const publishedTag = api(`repos/${repository}/git/ref/tags/${tag}`);
   if (publishedTag.object.sha !== run.head_sha) throw new Error("Published tag does not match the source build");
