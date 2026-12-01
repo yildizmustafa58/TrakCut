@@ -6,9 +6,15 @@
   "repository": "https://github.com/yildizmustafa58/TrakCut",
   "website": "https://trakcut.onrender.com/",
   "archive": {
+    "version": "0.3.5",
+    "doi": "10.5281/zenodo.24717437",
+    "publisher": "Zenodo",
+    "commit": "37bba1606c7cb699982a48d330e3990f7b90e0cb"
+  },
+  "previousArchives": [{
     "version": "0.3.4",
     "doi": "10.5281/zenodo.24710925",
     "publisher": "Zenodo",
     "commit": "e4a1f850ebcec42c8c413d43e570646a07490270"
-  }
+  }]
 }

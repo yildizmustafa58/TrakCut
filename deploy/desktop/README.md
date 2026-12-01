@@ -49,6 +49,6 @@ SHA-256 list: npm run package:checksums
 
 ## Sürüm ve atıf
 
-0.3.5 masaüstü dağıtım/atıf güncellemesidir. Bilimsel analiz işlevleri ve 722 kayıtlı gömülü katalog bu güncellemede değiştirilmemiştir. DOI [10.5281/zenodo.24710925](https://doi.org/10.5281/zenodo.24710925) yalnızca dondurulmuş 0.3.4 kaynak arşivini tanımlar. 0.3.5'e bu DOI'yi sürüm DOI'si olarak atamayın. Arayüzde atıf sürümünü seçerek APA, Vancouver, BibTeX veya EndNote çıktısını alın. Mevcut LICENSE ve üçüncü taraf koşulları geçerlidir.
+TrakCut 0.3.5 kaynak arşivinin DOI’si [10.5281/zenodo.24717437](https://doi.org/10.5281/zenodo.24717437) olarak kaydedilmiştir. Arayüzde **Nasıl atıf yapılır?** bölümünden 0.3.5’i seçerek bu DOI ile APA, Vancouver, BibTeX veya EndNote çıktısı alın. 0.3.4 ile yapılmış çalışmalar için önceki arşiv ve [10.5281/zenodo.24710925](https://doi.org/10.5281/zenodo.24710925) DOI’si korunmuştur; atıfta çalışmanızda kullanılan sürümü seçin. Her iki Zenodo kaydının dosyaları kısıtlı erişimdedir. 0.3.5 masaüstü dağıtım/atıf güncellemesidir; bilimsel analiz işlevleri ve 722 kayıtlı gömülü katalog 0.3.4 ile aynıdır. Mevcut LICENSE ve üçüncü taraf koşulları geçerlidir.
 
 Teknik kaynaklar: [çoklu platform derleme](https://www.electron.build/v26/docs/features/multi-platform-build/), [kod imzalama](https://www.electron.build/v26/docs/features/code-signing/), [Electron işletim sistemi değişiklikleri](https://www.electronjs.org/docs/latest/breaking-changes/), [GitHub artifact indirme](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts).

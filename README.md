@@ -229,7 +229,7 @@ The checker only accepts the exact TrakCut repository and only exposes a downloa
 
 ## Attribution and Release Records
 
-The web footer links to the frozen Zenodo citation; the citation panel lets the reader select either the archived release or the running version. This repository also includes [CITATION.cff](CITATION.cff).
+The web footer cites the archived 0.3.5 release and its Zenodo DOI. The citation panel also offers the earlier 0.3.4 archive with its own DOI, and a repository citation for a running version that has not yet been archived. This repository also includes [CITATION.cff](CITATION.cff).
 
 The original TrakCut code carries the existing Mustafa Yildiz attribution and the rights-reservation notice in `LICENSE`. Third-party software and scientific data retain their own terms. JavaScript delivered to a browser remains readable; copyright headers are attribution, not a technical method of hiding client code.
 
@@ -261,17 +261,17 @@ The **TrakCut desktop packages** Actions workflow builds Windows x64 NSIS, Linux
 
 ## How to cite
 
-Cite the software version actually used. The **How to cite** panel provides APA, Vancouver, BibTeX and EndNote, copying and `.txt`/`.bib`/`.enw` downloads. It distinguishes the current runtime version from the frozen archive. `CITATION.cff` describes the current repository version and references the older archive separately.
+Cite the software version actually used. The **How to cite** panel provides APA, Vancouver, BibTeX and EndNote, copying and `.txt`/`.bib`/`.enw` downloads. The default citation is the archived 0.3.5 release with its own Zenodo DOI. The earlier 0.3.4 release remains selectable with its original DOI. `CITATION.cff` identifies version 0.3.5 and its DOI and references the older archive separately.
 
-For the archived **0.3.4** source used in manuscript validation:
+For **0.3.5**:
+
+> Yildiz, M. (2026). TrakCut: Restriction-site screening for SNP and indel PCR-RFLP (Version 0.3.5) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.24717437
+
+For the earlier **0.3.4** source used in manuscript validation:
 
 > Yildiz, M. (2026). TrakCut: Restriction-site screening for SNP and indel PCR-RFLP (Version 0.3.4) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.24710925
 
-For the current **0.3.5** distribution:
-
-> Yildiz, M. (2026). TrakCut: Restriction-site screening for SNP and indel PCR-RFLP (Version 0.3.5) [Computer software]. YıldızLab. https://github.com/yildizmustafa58/TrakCut
-
-DOI `10.5281/zenodo.24710925` identifies only the archived 0.3.4 source at commit `e4a1f850ebcec42c8c413d43e570646a07490270`. It must not be presented as the version DOI for 0.3.5. The Zenodo files remain restricted. The 0.3.5 update changes packaging, runtime, documentation and citation controls; scientific analysis functions and the bundled enzyme catalog are unchanged from that archive.
+DOI `10.5281/zenodo.24717437` identifies the archived 0.3.5 source at commit `37bba1606c7cb699982a48d330e3990f7b90e0cb`. DOI `10.5281/zenodo.24710925` identifies the earlier 0.3.4 source at commit `e4a1f850ebcec42c8c413d43e570646a07490270`. Each DOI belongs to its own version; use the one matching your study. Both records retain restricted files. The 0.3.5 update changes packaging, runtime, documentation and citation controls; scientific analysis functions and the bundled enzyme catalog are unchanged from 0.3.4.
 
 
 ### Private persistent desktop releases
