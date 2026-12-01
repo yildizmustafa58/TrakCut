@@ -22,7 +22,7 @@
     "dist": "electron-builder --win nsis --publish never",
     "dist:linux": "electron-builder --linux AppImage deb --publish never",
     "dist:mac": "electron-builder --mac dmg --publish never",
-    "dist:mac:test": "electron-builder --mac dmg --publish never -c.mac.forceCodeSigning=false -c.mac.identity=- -c.mac.hardenedRuntime=false -c.mac.notarize=false -c.mac.artifactName=TrakCut-Test-${version}-mac-${arch}.${ext}",
+    "dist:mac:test": "electron-builder --mac dmg --publish never -c.mac.forceCodeSigning=false -c.mac.identity=- -c.mac.hardenedRuntime=false -c.mac.notarize=false -c.mac.artifactName='TrakCut-Test-${version}-mac-${arch}.${ext}'",
     "postdist": "node scripts/create-provenance.cjs --require-installer",
     "provenance": "node scripts/create-provenance.cjs",
     "dist:win:test": "electron-builder --win nsis --x64 --publish never -c.win.forceCodeSigning=false -c.win.artifactName=TrakCut-Test-${version}-windows-${arch}.${ext}",
