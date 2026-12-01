@@ -272,3 +272,12 @@ For the current **0.3.5** distribution:
 > Yildiz, M. (2026). TrakCut: Restriction-site screening for SNP and indel PCR-RFLP (Version 0.3.5) [Computer software]. YıldızLab. https://github.com/yildizmustafa58/TrakCut
 
 DOI `10.5281/zenodo.24710925` identifies only the archived 0.3.4 source at commit `e4a1f850ebcec42c8c413d43e570646a07490270`. It must not be presented as the version DOI for 0.3.5. The Zenodo files remain restricted. The 0.3.5 update changes packaging, runtime, documentation and citation controls; scientific analysis functions and the bundled enzyme catalog are unchanged from that archive.
+
+
+### Private persistent desktop releases
+
+Published installers are available under [GitHub Releases](https://github.com/yildizmustafa58/TrakCut/releases) to users with access to this private repository. Release assets are separate from the expiring Actions artifacts. Making the repository public later also exposes its published release assets.
+
+The manually dispatched **TrakCut private release** workflow takes a successful **TrakCut desktop packages** run ID. It refuses a public repository, a fork/PR run, an unsuccessful run, expired/missing platform artifacts, a different source tag, or changed package checksums. It checks the embedded source commit/version and SHA-256 manifests, stages a draft, verifies the uploaded asset digests, and then publishes a pilot prerelease in the private repository. It does not change repository visibility, grant collaborators access, or update the Zenodo archive. Windows/Mac pilot signing limitations still apply. The version tag points to the verified build's source commit, not to the later promotion tooling commit.
+
+Run **Actions → TrakCut private release → Run workflow**, select main, and enter the successful desktop build run ID. The desktop build workflow itself does not publish releases automatically. A manual promotion can create the corresponding version tag; it refuses to move a tag that already identifies another commit.

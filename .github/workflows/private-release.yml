@@ -6,7 +6,6 @@ on:
       source_run_id:
         description: Successful TrakCut desktop packages run to preserve
         required: true
-        default: "46620240892"
         type: string
 
 permissions: {}

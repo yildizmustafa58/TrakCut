@@ -19,7 +19,7 @@ Listelenen paketlerde `OK` beklenir. Tek dosya indirdiyseniz `sha256sum DOSYA_AD
 ## Debian / Ubuntu
 
 ```bash
-sudo apt install ./TrakCut-0.3.5-linux-x64.deb
+sudo apt install ./TrakCut-0.3.5-linux-amd64.deb
 ```
 
 Uygulama menüsünden TrakCut'u açın. Kullanıcı olarak çalıştırın; uygulamayı `sudo` ile açmayın. Yeni sürümü aynı `apt install ./YENI_PAKET.deb` yöntemiyle kurabilirsiniz. Kaldırmak için:
@@ -31,8 +31,8 @@ sudo apt remove trakcut
 ## AppImage
 
 ```bash
-chmod +x TrakCut-0.3.5-linux-x64.AppImage
-./TrakCut-0.3.5-linux-x64.AppImage
+chmod +x TrakCut-0.3.5-linux-x86_64.AppImage
+./TrakCut-0.3.5-linux-x86_64.AppImage
 ```
 
 FUSE hatası varsa dağıtımınızın belgelerinden uygun FUSE paketini kurun veya Debian/Ubuntu'da `.deb` kullanın. Sandbox hatasını `--no-sandbox` ile gizlemeyin; güncel dağıtım ve paket izinleri için bilgi işlem desteği alın. AppImage taşınabilir dosyadır; güncellemede kapatıp yeni dosyayı kullanın. Kaldırmak için uygulama kapalıyken AppImage dosyasını silebilirsiniz.

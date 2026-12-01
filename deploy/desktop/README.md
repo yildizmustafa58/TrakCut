@@ -7,12 +7,14 @@ TrakCut, Windows, macOS ve Linux üzerinde aynı analiz kodunu kullanır. Electr
 | Windows 10/11, Intel/AMD 64 bit | `TrakCut-Test-0.3.5-windows-x64.exe` | [Windows](WINDOWS.md) |
 | macOS 13+, Apple Silicon | `TrakCut-Test-0.3.5-mac-arm64.dmg` | [macOS](MACOS.md) |
 | macOS 13+, Intel | `TrakCut-Test-0.3.5-mac-x64.dmg` | [macOS](MACOS.md) |
-| Ubuntu/Debian, Intel/AMD 64 bit | `TrakCut-0.3.5-linux-x64.deb` | [Linux](LINUX.md) |
-| Linux, Intel/AMD 64 bit | `TrakCut-0.3.5-linux-x64.AppImage` | [Linux](LINUX.md) |
+| Ubuntu/Debian, Intel/AMD 64 bit | `TrakCut-0.3.5-linux-amd64.deb` | [Linux](LINUX.md) |
+| Linux, Intel/AMD 64 bit | `TrakCut-0.3.5-linux-x86_64.AppImage` | [Linux](LINUX.md) |
 
 `Test` adlı Windows ve Mac paketleri yayıncı sertifikası taşımayan pilot paketlerdir. Mac paketinde ad hoc imza kullanılır; Apple Developer kimliği ve noter onayı yoktur. Windows'un normal `npm run dist` ve Mac'in `npm run dist:mac` komutları yayıncı imzasını zorunlu tutar. Üretim imzalama ayarları bu test komutlarıyla değiştirilmez. Dosya adları imzalı dağıtımlardan ayrıdır.
 
 ## Paketleri edinme ve doğrulama
+
+Kalıcı kurulum dosyaları için [GitHub Releases](https://github.com/yildizmustafa58/TrakCut/releases) bölümündeki ilgili sürümü açın. Windows EXE, Mac DMG veya Linux AppImage/DEB dosyanızı ve işletim sistemi rehberini indirin. Release dosyaları Actions'ın 90 günlük otomatik silme süresine tabi değildir. Depo private kaldığı sürece dosyalar yalnızca depo erişimi olan kişilere açıktır. Depoyu daha sonra public yapmak yayımlanmış Release dosyalarını da herkese açar. Bir sürüm henüz Releases'te yoksa aşağıdaki Actions paketleri kullanılabilir.
 
 GitHub deposunda **Actions → TrakCut desktop packages → başarılı çalışma → Artifacts** yolunu izleyin. İşletim sisteminize uygun arşivi indirin, ZIP'i açın. İçinde kurucu, bu rehberler, `SHA256SUMS-*.txt` ve kaynak/derleme kökenini kaydeden bir provenance JSON bulunur. Özel depoda indirme için depo erişimi gerekir. Paketlerin web sitesinde herkese açık olduğunu varsaymayın. Yeni Actions paketleri bu iş akışında 90 gün saklanır; daha sonra aynı kaynak commit'inden yeniden üretilebilir. Bu ayar önceki paketlerin son kullanma tarihini değiştirmez. Süresiz dağıtım için kurucular GitHub Releases üzerinden ayrıca yayımlanmalıdır.
 

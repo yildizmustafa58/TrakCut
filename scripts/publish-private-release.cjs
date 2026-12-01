@@ -47,7 +47,7 @@ function parseChecksums(text) {
 
 function expectedPackages(version) {
   return {
-    "TrakCut-linux-x64": [`TrakCut-${version}-linux-x64.AppImage`, `TrakCut-${version}-linux-x64.deb`],
+    "TrakCut-linux-x64": [`TrakCut-${version}-linux-x86_64.AppImage`, `TrakCut-${version}-linux-amd64.deb`],
     "TrakCut-mac-arm64-test": [`TrakCut-Test-${version}-mac-arm64.dmg`],
     "TrakCut-mac-x64-test": [`TrakCut-Test-${version}-mac-x64.dmg`],
     "TrakCut-windows-x64-test": [`TrakCut-Test-${version}-windows-x64.exe`],
@@ -104,6 +104,7 @@ async function main() {
   const downloads = path.join(work, "downloads");
   const output = path.join(work, "assets");
   fs.mkdirSync(output, { recursive: true });
+  console.log(`Verified private source ${runId} at ${run.head_sha}. Downloading four platform artifacts.`);
   gh(["run", "download", runId, "--repo", repository, "--dir", downloads]);
 
   const packages = expectedPackages(version);
@@ -135,7 +136,7 @@ async function main() {
     if (checksumFiles.length !== 1 || provenanceFiles.length !== 1) throw new Error("Missing or ambiguous package verification files");
     const checksums = parseChecksums(fs.readFileSync(path.join(directory, checksumFiles[0]), "utf8"));
     if (JSON.stringify(checksums.map(item => item.name).sort()) !== JSON.stringify([...packages[artifact]].sort())) {
-      throw new Error(`Unexpected package set in ${artifact}`);
+      throw new Error(`Unexpected package set in ${artifact}: ${checksums.map(item => item.name).join(", ")}`);
     }
     const provenance = JSON.parse(fs.readFileSync(path.join(directory, provenanceFiles[0]), "utf8"));
     if (provenance.payload?.version !== version || provenance.payload?.git?.commit !== run.head_sha ||
@@ -154,6 +155,7 @@ async function main() {
     }
   }
 
+  console.log("Five installers and their source provenance passed SHA-256 verification.");
   const sums = [...prepared.values()].sort((a, b) => a.name.localeCompare(b.name))
     .map(item => `${item.sha256}  ${item.name}`).join("\n");
   const sumsPath = path.join(work, "SHA256SUMS.txt");
@@ -191,6 +193,7 @@ async function main() {
     }
     if (!release.draft) throw new Error("Published release is incomplete; it will not be modified");
     gh(["release", "upload", tag, path.join(output, item.name), "--repo", repository]);
+    console.log(`Uploaded ${item.name}`);
   }
   release = api(`repos/${repository}/releases/tags/${tag}`);
   if (release.assets.length !== prepared.size || release.assets.some(item => item.state !== "uploaded" ||
@@ -215,7 +218,8 @@ async function main() {
 
 if (require.main === module) main().catch(error => {
   // Avoid dumping child-process output: the Actions token must remain server-side.
-  console.error(`Private release failed: ${error.message.split("\n")[0]}`);
+  const detail = error.stderr ? String(error.stderr).trim().split("\n").slice(0, 2).join(" ") : error.message.split("\n")[0];
+  console.error(`Private release failed: ${detail.replaceAll(process.env.GH_TOKEN || "__unset_token__", "[redacted]").slice(0, 1200)}`);
   process.exitCode = 1;
 });
 module.exports = { validateSource, parseChecksums, expectedPackages };
