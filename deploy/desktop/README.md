@@ -14,7 +14,7 @@ TrakCut, Windows, macOS ve Linux üzerinde aynı analiz kodunu kullanır. Electr
 
 ## Paketleri edinme ve doğrulama
 
-GitHub deposunda **Actions → TrakCut desktop packages → başarılı çalışma → Artifacts** yolunu izleyin. İşletim sisteminize uygun arşivi indirin, ZIP'i açın. İçinde kurucu, bu rehberler, `SHA256SUMS-*.txt` ve kaynak/derleme kökenini kaydeden bir provenance JSON bulunur. Özel depoda indirme için depo erişimi gerekir. Paketlerin web sitesinde herkese açık olduğunu varsaymayın. Actions dosyaları bu iş akışında 14 gün saklanır; daha sonra aynı kaynak commit'inden yeniden üretilebilir.
+GitHub deposunda **Actions → TrakCut desktop packages → başarılı çalışma → Artifacts** yolunu izleyin. İşletim sisteminize uygun arşivi indirin, ZIP'i açın. İçinde kurucu, bu rehberler, `SHA256SUMS-*.txt` ve kaynak/derleme kökenini kaydeden bir provenance JSON bulunur. Özel depoda indirme için depo erişimi gerekir. Paketlerin web sitesinde herkese açık olduğunu varsaymayın. Yeni Actions paketleri bu iş akışında 90 gün saklanır; daha sonra aynı kaynak commit'inden yeniden üretilebilir. Bu ayar önceki paketlerin son kullanma tarihini değiştirmez. Süresiz dağıtım için kurucular GitHub Releases üzerinden ayrıca yayımlanmalıdır.
 
 Rehberdeki dosya listesi derleme hedeflerini tanımlar; paketin üretilmiş olduğunu ancak ilgili Actions işi başarılı olup dosya Artifacts içinde göründüğünde kabul edin. İş akışı paket sürümü, Electron, masaüstü kaynakları veya rehberler değiştiğinde main'e gönderimle başlar; **Run workflow** ile elle de başlatılabilir. Otomatik Git etiketi veya GitHub Release oluşturmaz.
 

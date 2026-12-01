@@ -257,7 +257,7 @@ To publish a contact, set `TRAKCUT_PUBLIC_CONTACT` in the hosting environment to
 
 See the [desktop installation index](deploy/desktop/README.md) and the individual [Windows](deploy/desktop/WINDOWS.md), [macOS](deploy/desktop/MACOS.md), and [Linux](deploy/desktop/LINUX.md) guides. The web interface links to a [bilingual installation guide](https://trakcut.onrender.com/assets/installation.html?lang=en). These describe package selection, SHA-256 verification, installation, first-run checks, updates, uninstalling, and running the local web server from source.
 
-The **TrakCut desktop packages** Actions workflow builds Windows x64 NSIS, Linux x64 AppImage/deb, and separate Apple Silicon and Intel DMGs on their native runners. Windows and Mac artifacts are pilot builds without a trusted publisher certificate; their filenames contain `Test`. Artifacts contain guides, checksums, and provenance and expire after 14 days. Access to this private repository is required. The workflow does not publish a GitHub Release or create a version tag. Production signing remains separately configured.
+The **TrakCut desktop packages** Actions workflow builds Windows x64 NSIS, Linux x64 AppImage/deb, and separate Apple Silicon and Intel DMGs on their native runners. Windows and Mac artifacts are pilot builds without a trusted publisher certificate; their filenames contain `Test`. Artifacts contain guides, checksums, and provenance and expire after 90 days. Access to this private repository is required. The workflow does not publish a GitHub Release or create a version tag. Production signing remains separately configured.
 
 ## How to cite
 
