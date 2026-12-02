@@ -6,8 +6,8 @@ macOS 13 Ventura veya üzeri gerekir. Apple menüsü → Bu Mac Hakkında bölü
 
 | Bilgisayar | Actions artifact | Kurucu |
 | --- | --- | --- |
-| Apple Silicon | `TrakCut-mac-arm64-test` | `TrakCut-Test-0.3.5-mac-arm64.dmg` |
-| Intel | `TrakCut-mac-x64-test` | `TrakCut-Test-0.3.5-mac-x64.dmg` |
+| Apple Silicon | `TrakCut-mac-arm64-test` | `TrakCut-0.3.5-mac-arm64.dmg` |
+| Intel | `TrakCut-mac-x64-test` | `TrakCut-0.3.5-mac-x64.dmg` |
 
 Paketler özel GitHub deposunun **Actions → TrakCut desktop packages → başarılı çalışma → Artifacts** bölümündedir. Erişim yetkisi gerekir. ZIP'i açın.
 
@@ -16,7 +16,7 @@ Paketler özel GitHub deposunun **Actions → TrakCut desktop packages → başa
 Terminal'de indirme klasörüne geçip seçtiğiniz dosyanın hash'ini alın:
 
 ```bash
-shasum -a 256 TrakCut-Test-0.3.5-mac-arm64.dmg
+shasum -a 256 TrakCut-0.3.5-mac-arm64.dmg
 ```
 
 Intel için dosya adını `mac-x64.dmg` olarak değiştirin. Çıktıyı arşivdeki `SHA256SUMS-*.txt` ile karşılaştırın. Bu test paketi ad hoc imzalıdır; Apple Developer yayıncı imzası veya Apple noter onayı içermez. macOS açılmasına izin vermeyebilir. Kurum politikası engellerse imzalı/noter onaylı dağıtım isteyin veya aşağıdaki yerel web yöntemini kullanın. Sistem güvenliğini ve Gatekeeper'ı devre dışı bırakmayın.

@@ -48,9 +48,9 @@ function parseChecksums(text) {
 function expectedPackages(version) {
   return {
     "TrakCut-linux-x64": [`TrakCut-${version}-linux-x86_64.AppImage`, `TrakCut-${version}-linux-amd64.deb`],
-    "TrakCut-mac-arm64-test": [`TrakCut-Test-${version}-mac-arm64.dmg`],
-    "TrakCut-mac-x64-test": [`TrakCut-Test-${version}-mac-x64.dmg`],
-    "TrakCut-windows-x64-test": [`TrakCut-Test-${version}-windows-x64.exe`],
+    "TrakCut-mac-arm64-test": [`TrakCut-${version}-mac-arm64.dmg`],
+    "TrakCut-mac-x64-test": [`TrakCut-${version}-mac-x64.dmg`],
+    "TrakCut-windows-x64-test": [`TrakCut-${version}-windows-x64.exe`],
   };
 }
 

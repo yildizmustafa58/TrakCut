@@ -4,20 +4,20 @@
 
 Windows 10 veya 11, Intel/AMD 64 bit masaüstü ve canlı rsID sorguları için internet gerekir. Bu paket Windows ARM64 veya 32 bit için üretilmez. Node.js hazır kurucuya dahildir.
 
-GitHub **Actions → TrakCut desktop packages → başarılı çalışma → Artifacts → TrakCut-windows-x64-test** arşivini indirin. Özel depoda hesabınıza depo erişimi verilmiş olmalıdır. ZIP'i açın. Kurucu `TrakCut-Test-0.3.5-windows-x64.exe` adını taşır; bu pilot kurucu yayıncı sertifikasıyla imzalanmamıştır. İmzalı üretim dosyasının adı `TrakCut-Setup-0.3.5.exe` olur ve ayrı imzalama gerektirir.
+GitHub **Actions → TrakCut desktop packages → başarılı çalışma → Artifacts → TrakCut-windows-x64-test** arşivini indirin. Özel depoda hesabınıza depo erişimi verilmiş olmalıdır. ZIP'i açın. Kurucu `TrakCut-0.3.5-windows-x64.exe` adını taşır; bu pilot kurucu yayıncı sertifikasıyla imzalanmamıştır. İmzalı üretim dosyasının adı `TrakCut-Setup-0.3.5.exe` olur ve ayrı imzalama gerektirir.
 
 ## Bütünlük kontrolü
 
 Kurucunun bulunduğu klasörde PowerShell açın:
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\TrakCut-Test-0.3.5-windows-x64.exe
+Get-FileHash -Algorithm SHA256 .\TrakCut-0.3.5-windows-x64.exe
 ```
 
 Değeri aynı arşivdeki `SHA256SUMS-0.3.5-win32-x64.txt` dosyasında karşılaştırın. Hash eşitliği yayıncı imzası anlamına gelmez. İmza varsa aşağıdaki komutla durumu inceleyin:
 
 ```powershell
-Get-AuthenticodeSignature .\TrakCut-Test-0.3.5-windows-x64.exe
+Get-AuthenticodeSignature .\TrakCut-0.3.5-windows-x64.exe
 ```
 
 ## Kurulum ve açılış

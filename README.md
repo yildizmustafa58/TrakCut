@@ -104,7 +104,7 @@ Production Windows packaging (`npm run dist`) requires a publisher signature. Th
 GitHub Actions runs `npm test` for each push and pull request. Dependabot checks npm dependencies and GitHub Actions weekly.
 The CI actions are pinned to verified commit SHAs; checkout credentials are not persisted. The keep-alive workflow has no repository token permissions.
 
-The earlier Electron 42.11.16 addressed [GHSA-jr5w-w6x2-84p9](https://github.com/electron/electron/security/advisories/GHSA-jr5w-w6x2-84p9) without changing major version. Desktop packaging now pins Electron 45.5.0, a supported stable line. Test installers are explicitly named `TrakCut-Test-*`; production Windows and Mac build commands still require signing. Platform build success does not replace testing on end-user machines. Review development advisories separately from `npm audit --omit=dev`, which covers the web server's production npm dependencies, not the packaged Electron runtime.
+The earlier Electron 42.11.16 addressed [GHSA-jr5w-w6x2-84p9](https://github.com/electron/electron/security/advisories/GHSA-jr5w-w6x2-84p9) without changing major version. Desktop packaging now pins Electron 45.5.0, a supported stable line. Unsigned installers built with `npm run dist:win:test` and `npm run dist:mac:test` are named `TrakCut-<version>-windows-x64.exe` and `TrakCut-<version>-mac-<arch>.dmg`; production Windows and Mac build commands still require signing. Platform build success does not replace testing on end-user machines. Review development advisories separately from `npm audit --omit=dev`, which covers the web server's production npm dependencies, not the packaged Electron runtime.
 
 The Windows installer is written to:
 

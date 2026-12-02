@@ -4,9 +4,9 @@ TrakCut, Windows, macOS ve Linux üzerinde aynı analiz kodunu kullanır. Electr
 
 | Bilgisayar | Paket | Ayrıntılı rehber |
 | --- | --- | --- |
-| Windows 10/11, Intel/AMD 64 bit | `TrakCut-Test-0.3.5-windows-x64.exe` | [Windows](WINDOWS.md) |
-| macOS 13+, Apple Silicon | `TrakCut-Test-0.3.5-mac-arm64.dmg` | [macOS](MACOS.md) |
-| macOS 13+, Intel | `TrakCut-Test-0.3.5-mac-x64.dmg` | [macOS](MACOS.md) |
+| Windows 10/11, Intel/AMD 64 bit | `TrakCut-0.3.5-windows-x64.exe` | [Windows](WINDOWS.md) |
+| macOS 13+, Apple Silicon | `TrakCut-0.3.5-mac-arm64.dmg` | [macOS](MACOS.md) |
+| macOS 13+, Intel | `TrakCut-0.3.5-mac-x64.dmg` | [macOS](MACOS.md) |
 | Ubuntu/Debian, Intel/AMD 64 bit | `TrakCut-0.3.5-linux-amd64.deb` | [Linux](LINUX.md) |
 | Linux, Intel/AMD 64 bit | `TrakCut-0.3.5-linux-x86_64.AppImage` | [Linux](LINUX.md) |
 
