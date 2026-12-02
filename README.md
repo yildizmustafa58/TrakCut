@@ -231,7 +231,7 @@ The checker only accepts the exact TrakCut repository and only exposes a downloa
 
 The web footer cites the archived 0.3.5 release and its Zenodo DOI. The citation panel also offers the earlier 0.3.4 archive with its own DOI, and a repository citation for a running version that has not yet been archived. This repository also includes [CITATION.cff](CITATION.cff).
 
-The original TrakCut code carries the existing Mustafa Yildiz attribution and the rights-reservation notice in `LICENSE`. Third-party software and scientific data retain their own terms. JavaScript delivered to a browser remains readable; copyright headers are attribution, not a technical method of hiding client code.
+The original TrakCut source code is released under the MIT License (see `LICENSE`). Third-party software, fonts and scientific data (REBASE, dbSNP, Ensembl, NCBI RefSeq) retain their own terms. JavaScript delivered to a browser remains readable; copyright headers are attribution, not a technical method of hiding client code.
 
 Run `npm run provenance` to create a uniquely named JSON record under `release/`. It includes the version, Git commit, dirty-worktree flag, UTC creation time, and SHA-256 hashes of shipped source/data files. If the matching versioned installer exists, its digest is included. A successful `npm run dist` also creates this record automatically. The script does not change scientific inputs, results, or ranking.
 

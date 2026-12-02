@@ -4,7 +4,7 @@
   "description": "TrakCut SNP-RFLP design platform.",
   "homepage": "https://trakcut.onrender.com/",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "MIT",
   "author": {
     "name": "YıldızLab"
   },
