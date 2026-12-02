@@ -7,6 +7,9 @@ authors:
   - family-names: Yildiz
     given-names: Mustafa
     affiliation: "Trakya University, Faculty of Medicine, Department of Biophysics"
+  - family-names: Budak
+    given-names: Metin
+    affiliation: "Trakya University, Faculty of Medicine, Department of Biophysics"
 version: "0.3.5"
 date-released: "2026-12-01"
 doi: "10.5281/zenodo.24717437"

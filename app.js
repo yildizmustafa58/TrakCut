@@ -1,4 +1,4 @@
-﻿// Copyright (c) 2026 Mustafa Yildiz. All rights reserved. See LICENSE.
+﻿// Copyright (c) 2026 Mustafa Yildiz and Metin Budak. Released under the MIT License. See LICENSE.
 const snpDatabase = {
   rs1801133: {
     id: "rs1801133",
@@ -193,7 +193,7 @@ const SUPPORTED_LANGUAGES = ["tr", "en"];
 const TRAKCUT_OWNER = Object.freeze({
   owner: "Mustafa Yildiz",
   publisher: "YıldızLab",
-  copyright: "Copyright © 2026 Mustafa Yildiz. All rights reserved.",
+  copyright: "Copyright © 2026 Mustafa Yildiz and Metin Budak. Released under the MIT License.",
 });
 Object.defineProperty(window, "TrakCutAttribution", {
   value: TRAKCUT_OWNER,
@@ -380,7 +380,7 @@ const translations = {
     aboutCopyright: "Telif",
     aboutOwnerValue: "Mustafa Yıldız",
     aboutPublisherValue: "YıldızLab",
-    aboutCopyrightValue: "© 2026 Mustafa Yıldız. Tüm hakları saklıdır.",
+    aboutCopyrightValue: "© 2026 Mustafa Yıldız ve Metin Budak. MIT Lisansı ile yayımlanmıştır.",
     aboutOk: "Tamam",
     aboutUpdateIdle: "Henüz güncelleme kontrolü yapılmadı.",
     downloadUpdate: "Güncellemeyi indir",
@@ -659,7 +659,7 @@ const translations = {
     aboutCopyright: "Copyright",
     aboutOwnerValue: "Mustafa Yildiz",
     aboutPublisherValue: "YıldızLab",
-    aboutCopyrightValue: "© 2026 Mustafa Yildiz. All rights reserved.",
+    aboutCopyrightValue: "© 2026 Mustafa Yildiz and Metin Budak. Released under the MIT License.",
     aboutOk: "OK",
     aboutUpdateIdle: "No update check has been run yet.",
     downloadUpdate: "Download update",

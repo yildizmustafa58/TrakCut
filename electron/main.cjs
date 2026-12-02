@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Mustafa Yildiz. All rights reserved. See LICENSE.
+// Copyright (c) 2026 Mustafa Yildiz and Metin Budak. Released under the MIT License. See LICENSE.
 const path = require("path");
 const { app, BrowserWindow, Menu, dialog, shell } = require("electron");
 
@@ -157,8 +157,8 @@ app.setName("TrakCut");
 app.setAboutPanelOptions({
   applicationName: "TrakCut",
   applicationVersion: app.getVersion(),
-  copyright: "© 2026 Mustafa Yildiz. YıldızLab.",
-  authors: ["Mustafa Yildiz"],
+  copyright: "© 2026 Mustafa Yildiz and Metin Budak. YıldızLab. MIT License.",
+  authors: ["Mustafa Yildiz", "Metin Budak"],
   website: "https://trakcut.onrender.com/",
 });
 
