@@ -1,4 +1,4 @@
-/* Copyright (c) 2026 Mustafa Yildiz. All rights reserved. */
+/* Copyright (c) 2026 Mustafa Yildiz and Metin Budak. Released under the MIT License. */
 "use strict";
 
 const assert = require("node:assert/strict");

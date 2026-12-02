@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Mustafa Yildiz. All rights reserved. See LICENSE.
+// Copyright (c) 2026 Mustafa Yildiz and Metin Budak. Released under the MIT License. See LICENSE.
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");
@@ -174,7 +174,7 @@ async function main() {
     `Release assets do not use the Actions artifact expiration period. Repository visibility has not been changed. ` +
     `Making the repository public in the future would also expose its published release files.\n\n` +
     `Citation DOI 10.5281/zenodo.24710925 identifies the separate frozen 0.3.4 archive, not this ${version} distribution. ` +
-    `The existing all-rights-reserved notice and third-party terms remain applicable.\n`;
+    `TrakCut source code is released under the MIT License; third-party materials retain their own terms.\n`;
   const notesFile = path.join(work, "release-notes.txt");
   fs.writeFileSync(notesFile, notes);
   assertPrivate();

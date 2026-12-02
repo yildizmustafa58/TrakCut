@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Mustafa Yildiz. All rights reserved. See LICENSE.
+// Copyright (c) 2026 Mustafa Yildiz and Metin Budak. Released under the MIT License. See LICENSE.
 const http = require("http");
 const https = require("https");
 const tls = require("tls");

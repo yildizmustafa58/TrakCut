@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Mustafa Yildiz. All rights reserved. See LICENSE.
+// Copyright (c) 2026 Mustafa Yildiz and Metin Budak. Released under the MIT License. See LICENSE.
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");

@@ -1,4 +1,4 @@
-/* Copyright (c) 2026 Mustafa Yildiz. All rights reserved. */
+/* Copyright (c) 2026 Mustafa Yildiz and Metin Budak. Released under the MIT License. */
 "use strict";
 
 // Build-time only. Requires sharp in the build environment (or NODE_PATH).
