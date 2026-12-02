@@ -10,7 +10,7 @@ TrakCut, Windows, macOS ve Linux üzerinde aynı analiz kodunu kullanır. Electr
 | Ubuntu/Debian, Intel/AMD 64 bit | `TrakCut-0.3.5-linux-amd64.deb` | [Linux](LINUX.md) |
 | Linux, Intel/AMD 64 bit | `TrakCut-0.3.5-linux-x86_64.AppImage` | [Linux](LINUX.md) |
 
-`Test` adlı Windows ve Mac paketleri yayıncı sertifikası taşımayan pilot paketlerdir. Mac paketinde ad hoc imza kullanılır; Apple Developer kimliği ve noter onayı yoktur. Windows'un normal `npm run dist` ve Mac'in `npm run dist:mac` komutları yayıncı imzasını zorunlu tutar. Üretim imzalama ayarları bu test komutlarıyla değiştirilmez. Dosya adları imzalı dağıtımlardan ayrıdır.
+Windows ve Mac paketleri yayıncı sertifikası taşımayan pilot paketlerdir. Mac paketinde ad hoc imza kullanılır; Apple Developer kimliği ve noter onayı yoktur. Windows'un normal `npm run dist` ve Mac'in `npm run dist:mac` komutları yayıncı imzasını zorunlu tutar. Üretim imzalama ayarları bu test komutlarıyla değiştirilmez. Dosya adları imzalı dağıtımlardan ayrıdır.
 
 ## Paketleri edinme ve doğrulama
 
@@ -49,6 +49,6 @@ SHA-256 list: npm run package:checksums
 
 ## Sürüm ve atıf
 
-TrakCut 0.3.5 kaynak arşivinin DOI’si [10.5281/zenodo.24717437](https://doi.org/10.5281/zenodo.24717437) olarak kaydedilmiştir. Arayüzde **Nasıl atıf yapılır?** bölümünden 0.3.5’i seçerek bu DOI ile APA, Vancouver, BibTeX veya EndNote çıktısı alın. 0.3.4 ile yapılmış çalışmalar için önceki arşiv ve [10.5281/zenodo.24710925](https://doi.org/10.5281/zenodo.24710925) DOI’si korunmuştur; atıfta çalışmanızda kullanılan sürümü seçin. Her iki Zenodo kaydının dosyaları kısıtlı erişimdedir. 0.3.5 masaüstü dağıtım/atıf güncellemesidir; bilimsel analiz işlevleri ve 722 kayıtlı gömülü katalog 0.3.4 ile aynıdır. Mevcut LICENSE ve üçüncü taraf koşulları geçerlidir.
+TrakCut 0.3.5 kaynak arşivinin DOI’si [10.5281/zenodo.24717437](https://doi.org/10.5281/zenodo.24717437) olarak kaydedilmiştir. Arayüzde **Nasıl atıf yapılır?** bölümünden 0.3.5’i seçerek bu DOI ile APA, Vancouver, BibTeX veya EndNote çıktısı alın. 0.3.4 ile yapılmış çalışmalar için önceki arşiv ve [10.5281/zenodo.24710925](https://doi.org/10.5281/zenodo.24710925) DOI’si korunmuştur; atıfta çalışmanızda kullanılan sürümü seçin. Her iki Zenodo kaydının dosyaları kısıtlı erişimdedir. 0.3.5 masaüstü dağıtım/atıf güncellemesidir; bilimsel analiz işlevleri ve 722 kayıtlı gömülü katalog 0.3.4 ile aynıdır. TrakCut kaynak kodu MIT Lisansı ile yayımlanır (LICENSE); üçüncü taraf koşulları geçerlidir.
 
 Teknik kaynaklar: [çoklu platform derleme](https://www.electron.build/v26/docs/features/multi-platform-build/), [kod imzalama](https://www.electron.build/v26/docs/features/code-signing/), [Electron işletim sistemi değişiklikleri](https://www.electronjs.org/docs/latest/breaking-changes/), [GitHub artifact indirme](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts).
