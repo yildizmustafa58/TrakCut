@@ -9,7 +9,7 @@ macOS 13 Ventura veya üzeri gerekir. Apple menüsü → Bu Mac Hakkında bölü
 | Apple Silicon | `TrakCut-mac-arm64-test` | `TrakCut-0.3.5-mac-arm64.dmg` |
 | Intel | `TrakCut-mac-x64-test` | `TrakCut-0.3.5-mac-x64.dmg` |
 
-Paketler özel GitHub deposunun **Actions → TrakCut desktop packages → başarılı çalışma → Artifacts** bölümündedir. Erişim yetkisi gerekir. ZIP'i açın.
+Paketler herkese açık [GitHub Release](https://github.com/yildizmustafa58/TrakCut/releases/tag/v0.3.5) sayfasındadır. İşlemcinize uygun DMG ve `SHA256SUMS.txt` dosyasını indirin. Alternatif olarak GitHub hesabınızla oturum açıp **Actions → TrakCut desktop packages → başarılı çalışma → Artifacts** bölümünden ZIP'i indirin ve açın.
 
 ## Bütünlük ve imza
 
@@ -19,7 +19,7 @@ Terminal'de indirme klasörüne geçip seçtiğiniz dosyanın hash'ini alın:
 shasum -a 256 TrakCut-0.3.5-mac-arm64.dmg
 ```
 
-Intel için dosya adını `mac-x64.dmg` olarak değiştirin. Çıktıyı arşivdeki `SHA256SUMS-*.txt` ile karşılaştırın. Bu test paketi ad hoc imzalıdır; Apple Developer yayıncı imzası veya Apple noter onayı içermez. macOS açılmasına izin vermeyebilir. Kurum politikası engellerse imzalı/noter onaylı dağıtım isteyin veya aşağıdaki yerel web yöntemini kullanın. Sistem güvenliğini ve Gatekeeper'ı devre dışı bırakmayın.
+Intel için dosya adını `mac-x64.dmg` olarak değiştirin. Çıktıyı Release'in `SHA256SUMS.txt` dosyasıyla veya Actions arşivindeki `SHA256SUMS-*.txt` ile karşılaştırın. Bu test paketi ad hoc imzalıdır; Apple Developer yayıncı imzası veya Apple noter onayı içermez. macOS açılmasına izin vermeyebilir. Kurum politikası engellerse imzalı/noter onaylı dağıtım isteyin veya aşağıdaki yerel web yöntemini kullanın. Sistem güvenliğini ve Gatekeeper'ı devre dışı bırakmayın.
 
 ## Kurulum ve çalışma
 
@@ -41,7 +41,7 @@ spctl --assess --type execute --verbose=2 /Applications/TrakCut.app
 
 ## Yerel tarayıcı sürümü
 
-Node.js 24+ kurulu ve izinli kaynak paketi açıkken Terminal'de kaynak klasörüne geçin:
+Node.js 24+ kurulu ve açık erişimli kaynak paketi açılmışken Terminal'de kaynak klasörüne geçin:
 
 ```bash
 npm ci --omit=dev

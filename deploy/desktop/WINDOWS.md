@@ -4,7 +4,7 @@
 
 Windows 10 veya 11, Intel/AMD 64 bit masaüstü ve canlı rsID sorguları için internet gerekir. Bu paket Windows ARM64 veya 32 bit için üretilmez. Node.js hazır kurucuya dahildir.
 
-GitHub **Actions → TrakCut desktop packages → başarılı çalışma → Artifacts → TrakCut-windows-x64-test** arşivini indirin. Özel depoda hesabınıza depo erişimi verilmiş olmalıdır. ZIP'i açın. Kurucu `TrakCut-0.3.5-windows-x64.exe` adını taşır; bu pilot kurucu yayıncı sertifikasıyla imzalanmamıştır. İmzalı üretim dosyasının adı `TrakCut-Setup-0.3.5.exe` olur ve ayrı imzalama gerektirir.
+Herkese açık [GitHub Release](https://github.com/yildizmustafa58/TrakCut/releases/tag/v0.3.5) sayfasından `TrakCut-0.3.5-windows-x64.exe` ve `SHA256SUMS.txt` dosyalarını indirin. Alternatif olarak GitHub hesabınızla oturum açıp **Actions → TrakCut desktop packages → başarılı çalışma → Artifacts → TrakCut-windows-x64-test** arşivini indirin ve ZIP'i açın. Bu pilot kurucu yayıncı sertifikasıyla imzalanmamıştır. İmzalı üretim dosyasının adı `TrakCut-Setup-0.3.5.exe` olur ve ayrı imzalama gerektirir.
 
 ## Bütünlük kontrolü
 
@@ -14,7 +14,7 @@ Kurucunun bulunduğu klasörde PowerShell açın:
 Get-FileHash -Algorithm SHA256 .\TrakCut-0.3.5-windows-x64.exe
 ```
 
-Değeri aynı arşivdeki `SHA256SUMS-0.3.5-win32-x64.txt` dosyasında karşılaştırın. Hash eşitliği yayıncı imzası anlamına gelmez. İmza varsa aşağıdaki komutla durumu inceleyin:
+Değeri Release'in `SHA256SUMS.txt` dosyasıyla veya Actions arşivindeki `SHA256SUMS-0.3.5-win32-x64.txt` dosyasıyla karşılaştırın. Hash eşitliği yayıncı imzası anlamına gelmez. İmza varsa aşağıdaki komutla durumu inceleyin:
 
 ```powershell
 Get-AuthenticodeSignature .\TrakCut-0.3.5-windows-x64.exe
@@ -31,7 +31,7 @@ Get-AuthenticodeSignature .\TrakCut-0.3.5-windows-x64.exe
 
 ## Kurucu olmadan, yerel tarayıcı sürümü
 
-Erişim izniniz olan kaynak ZIP'ini açın, Node.js 24+ kurun ve PowerShell'de kaynak klasöründe çalıştırın:
+Zenodo'daki açık erişimli 0.3.5 kaynak ZIP'ini açın veya herkese açık GitHub deposunu indirin, Node.js 24+ kurun ve PowerShell'de kaynak klasöründe çalıştırın:
 
 ```powershell
 npm.cmd ci --omit=dev

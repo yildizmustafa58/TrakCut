@@ -4,17 +4,17 @@
 
 Bu dağıtım Intel/AMD 64 bit (`x86_64`) grafik masaüstü içindir. Debian/Ubuntu ailesinde `.deb`, diğer uygun dağıtımlarda AppImage kullanılabilir. Derleme Ubuntu 24.04 üzerinde yapılır; her Linux dağıtımı için çalışırlık iddiası yoktur. Wayland/X11, sistem kütüphaneleri ve AppImage için FUSE desteği dağıtıma bağlıdır. ARM64, 32 bit ve başsız sunucu bu hazır paketlerin hedefi değildir. Hazır pakette Node.js ayrıca kurulmaz.
 
-GitHub özel deposunda **Actions → TrakCut desktop packages → başarılı çalışma → Artifacts → TrakCut-linux-x64** arşivini indirin, ZIP'i açın. İndirmek için depo yetkisi gerekir.
+Herkese açık [GitHub Release](https://github.com/yildizmustafa58/TrakCut/releases/tag/v0.3.5) sayfasından AppImage veya DEB paketini ve `SHA256SUMS.txt` dosyasını indirin. Alternatif olarak GitHub hesabınızla oturum açıp **Actions → TrakCut desktop packages → başarılı çalışma → Artifacts → TrakCut-linux-x64** arşivini indirin ve ZIP'i açın.
 
 ## SHA-256 denetimi
 
-Arşivdeki dosyaların bulunduğu klasörde:
+Actions arşivindeki dosyaların bulunduğu klasörde:
 
 ```bash
 sha256sum -c SHA256SUMS-0.3.5-linux-x64.txt
 ```
 
-Listelenen paketlerde `OK` beklenir. Tek dosya indirdiyseniz `sha256sum DOSYA_ADI` çıktısını listedeki karşılığıyla karşılaştırın. Bu denetim dosya bütünlüğünü ölçer, yayıncı kimliğini doğrulamaz.
+Listelenen paketlerde `OK` beklenir. Release'ten paket indirdiyseniz `sha256sum DOSYA_ADI` çıktısını `SHA256SUMS.txt` listesindeki karşılığıyla karşılaştırın. Bu denetim dosya bütünlüğünü ölçer, yayıncı kimliğini doğrulamaz.
 
 ## Debian / Ubuntu
 
@@ -43,7 +43,7 @@ Arayüzün altında sürümün `0.3.5` olduğunu kontrol edin. `243865` ile inte
 
 ## Yerel web / sunucu kullanımı
 
-Yalnızca tarayıcı sürümü için Node.js 24+ ve izinli kaynak paketinde:
+Yalnızca tarayıcı sürümü için Node.js 24+ ve açık erişimli kaynak paketinde:
 
 ```bash
 npm ci --omit=dev

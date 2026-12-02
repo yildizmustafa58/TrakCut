@@ -257,27 +257,31 @@ To publish a contact, set `TRAKCUT_PUBLIC_CONTACT` in the hosting environment to
 
 See the [desktop installation index](deploy/desktop/README.md) and the individual [Windows](deploy/desktop/WINDOWS.md), [macOS](deploy/desktop/MACOS.md), and [Linux](deploy/desktop/LINUX.md) guides. The web interface links to a [bilingual installation guide](https://trakcut.onrender.com/assets/installation.html?lang=en). These describe package selection, SHA-256 verification, installation, first-run checks, updates, uninstalling, and running the local web server from source.
 
-The **TrakCut desktop packages** Actions workflow builds Windows x64 NSIS, Linux x64 AppImage/deb, and separate Apple Silicon and Intel DMGs on their native runners. Windows and Mac artifacts are pilot builds without a trusted publisher certificate; their filenames contain `Test`. Artifacts contain guides, checksums, and provenance and expire after 90 days. Access to this private repository is required. The workflow does not publish a GitHub Release or create a version tag. Production signing remains separately configured.
+The **TrakCut desktop packages** Actions workflow builds Windows x64 NSIS, Linux x64 AppImage/deb, and separate Apple Silicon and Intel DMGs on their native runners. Windows and Mac artifacts are pilot builds without a trusted publisher certificate. Artifacts contain guides, checksums, and provenance and expire after 90 days. Download published installers directly from the public GitHub Releases page; sign in to GitHub to use Actions artifacts as an alternative. The workflow does not publish a GitHub Release or create a version tag. Production signing remains separately configured.
 
 ## How to cite
 
-Cite the software version actually used. The **How to cite** panel provides APA, Vancouver, BibTeX and EndNote, copying and `.txt`/`.bib`/`.enw` downloads. The default citation is the archived 0.3.5 release with its own Zenodo DOI. The earlier 0.3.4 release remains selectable with its original DOI. `CITATION.cff` identifies version 0.3.5 and its DOI and references the older archive separately.
+Cite the software version actually used. The **How to cite** panel provides MDPI/IJMS, APA, Vancouver, BibTeX and EndNote, copying and `.txt`/`.bib`/`.enw` downloads. The default citation is the archived 0.3.5 release with its own Zenodo DOI and authors Metin Budak followed by Mustafa Yildiz. The earlier 0.3.4 release remains selectable with its original DOI and archived attribution. `CITATION.cff` identifies version 0.3.5 and its DOI and references the older archive separately. These are software citations; the submitted manuscript has no published article citation here.
 
 For **0.3.5**:
 
-> Yildiz, M. (2026). TrakCut: Restriction-site screening for SNP and indel PCR-RFLP (Version 0.3.5) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.24717437
+> Budak, M., & Yildiz, M. (2026). TrakCut: Restriction-site screening for SNP and indel PCR-RFLP (Version 0.3.5) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.24717437
+
+MDPI/IJMS software reference:
+
+> Budak, M.; Yildiz, M. TrakCut: Restriction-site screening for SNP and indel PCR-RFLP; Version 0.3.5; Zenodo, 2026. https://doi.org/10.5281/zenodo.24717437
 
 For the earlier **0.3.4** source used in manuscript validation:
 
 > Yildiz, M. (2026). TrakCut: Restriction-site screening for SNP and indel PCR-RFLP (Version 0.3.4) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.24710925
 
-DOI `10.5281/zenodo.24717437` identifies the archived 0.3.5 source at commit `37bba1606c7cb699982a48d330e3990f7b90e0cb`. DOI `10.5281/zenodo.24710925` identifies the earlier 0.3.4 source at commit `e4a1f850ebcec42c8c413d43e570646a07490270`. Each DOI belongs to its own version; use the one matching your study. Both records retain restricted files. The 0.3.5 update changes packaging, runtime, documentation and citation controls; scientific analysis functions and the bundled enzyme catalog are unchanged from 0.3.4.
+DOI `10.5281/zenodo.24717437` identifies the archived 0.3.5 source at commit `37bba1606c7cb699982a48d330e3990f7b90e0cb`. DOI `10.5281/zenodo.24710925` identifies the earlier 0.3.4 source at commit `e4a1f850ebcec42c8c413d43e570646a07490270`. Each DOI belongs to its own version; use the one matching your study. The 0.3.5 record and files are openly available; 0.3.4 files remain restricted. The source ZIP preserves the original release commit. Standalone Zenodo documentation and citation metadata are corrected separately to reflect public access, the MIT License and the current author order. The 0.3.5 update changes packaging, runtime, documentation and citation controls; scientific analysis functions and the bundled enzyme catalog are unchanged from 0.3.4.
 
 
-### Private persistent desktop releases
+### Persistent desktop releases
 
-Published installers are available under [GitHub Releases](https://github.com/yildizmustafa58/TrakCut/releases) to users with access to this private repository. Release assets are separate from the expiring Actions artifacts. Making the repository public later also exposes its published release assets.
+Published installers are openly available under [GitHub Releases](https://github.com/yildizmustafa58/TrakCut/releases). Release assets are separate from the expiring Actions artifacts.
 
-The manually dispatched **TrakCut private release** workflow takes a successful **TrakCut desktop packages** run ID. It refuses a public repository, a fork/PR run, an unsuccessful run, expired/missing platform artifacts, a different source tag, or changed package checksums. It checks the embedded source commit/version and SHA-256 manifests, stages a draft, verifies the uploaded asset digests, and then publishes a pilot prerelease in the private repository. It does not change repository visibility, grant collaborators access, or update the Zenodo archive. Windows/Mac pilot signing limitations still apply. The version tag points to the verified build's source commit, not to the later promotion tooling commit.
+The historical **TrakCut private release** workflow was used while the repository was private. It deliberately refuses public repositories and is not the publication path for this public repository. Its source-build and checksum validation logic is preserved. Windows/Mac pilot signing limitations still apply. The version tag points to the verified build's source commit, not to later documentation or citation corrections.
 
-Run **Actions → TrakCut private release → Run workflow**, select main, and enter the successful desktop build run ID. The desktop build workflow itself does not publish releases automatically. A manual promotion can create the corresponding version tag; it refuses to move a tag that already identifies another commit.
+Use the published Release for persistent downloads. The desktop build workflow provides new Actions artifacts and does not publish releases or create tags automatically. Existing version tags must not be moved to later documentation commits.

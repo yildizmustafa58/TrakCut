@@ -10,11 +10,17 @@
     const doi = archive?.doi || "";
     const url = doi ? `https://doi.org/${doi}` : metadata.repository;
     const publisher = doi ? archive.publisher : "YıldızLab";
+    const authors = archive?.authors || metadata.authors;
+    const initials = author => author.givenName.match(/\p{L}+/gu).map(name => `${name[0]}.`).join(" ");
+    const apaNames = authors.map(author => `${author.familyName}, ${initials(author)}`);
+    const apaAuthors = authors.length === 1 ? apaNames[0] : `${apaNames.slice(0, -1).join(", ")}, & ${apaNames.at(-1)}`;
+    const fullNames = authors.map(author => `${author.familyName}, ${author.givenName}`);
     return {
-      apa: `${metadata.familyName}, M. (${metadata.year}). ${metadata.title} (Version ${release}) [Computer software]. ${publisher}. ${url}`,
-      vancouver: `${metadata.familyName} M. ${metadata.title} [computer software]. Version ${release}. ${publisher}; ${metadata.year}. Available from: ${url}`,
-      bibtex: `@software{yildiz_trakcut_${release.replaceAll(".", "_")},\n  author = {${metadata.familyName}, ${metadata.givenName}},\n  title = {${metadata.title}},\n  version = {${release}},\n  year = {${metadata.year}},\n  publisher = {${publisher}},\n  url = {${url}}${doi ? `,\n  doi = {${doi}}` : ""}\n}\n`,
-      endnote: `%0 Computer Program\n%A ${metadata.familyName}, ${metadata.givenName}\n%T ${metadata.title}\n%D ${metadata.year}\n%V ${release}\n%I ${publisher}\n%U ${url}\n${doi ? `%R ${doi}\n` : ""}`,
+      apa: `${apaAuthors} (${metadata.year}). ${metadata.title} (Version ${release}) [Computer software]. ${publisher}. ${url}`,
+      vancouver: `${authors.map(author => `${author.familyName} ${initials(author).replaceAll(/[. ]/g, "")}`).join(", ")}. ${metadata.title} [computer software]. Version ${release}. ${publisher}; ${metadata.year}. Available from: ${url}`,
+      mdpi: `${apaNames.join("; ")} ${metadata.title}; Version ${release}; ${publisher}, ${metadata.year}. ${url}`,
+      bibtex: `@software{${authors[0].familyName.toLowerCase()}_trakcut_${release.replaceAll(".", "_")},\n  author = {${fullNames.join(" and ")}},\n  title = {${metadata.title}},\n  version = {${release}},\n  year = {${metadata.year}},\n  publisher = {${publisher}},\n  url = {${url}}${doi ? `,\n  doi = {${doi}}` : ""}\n}\n`,
+      endnote: `%0 Computer Program\n${fullNames.map(name => `%A ${name}\n`).join("")}%T ${metadata.title}\n%D ${metadata.year}\n%V ${release}\n%I ${publisher}\n%U ${url}\n${doi ? `%R ${doi}\n` : ""}`,
       version: release,
     };
   }
@@ -85,7 +91,7 @@
       node.href = `https://doi.org/${metadata.archive.doi}`;
       node.textContent = `DOI · ${metadata.archive.doi}`;
     });
-    for (const kind of ["apa", "vancouver", "bibtex", "endnote"]) {
+    for (const kind of ["apa", "vancouver", "mdpi", "bibtex", "endnote"]) {
       document.querySelector(`#citation-${kind}`).textContent = rendered[kind];
     }
     document.querySelectorAll("[data-citation-open]").forEach(node => { node.disabled = false; });
@@ -108,7 +114,7 @@
     const button = event.target.closest("[data-citation-copy], [data-citation-download]");
     if (!button || !rendered) return;
     const kind = button.dataset.citationCopy || button.dataset.citationDownload;
-    if (!["apa", "vancouver", "bibtex", "endnote"].includes(kind)) return;
+    if (!["apa", "vancouver", "mdpi", "bibtex", "endnote"].includes(kind)) return;
     const status = document.querySelector("#citationStatus");
     if (button.hasAttribute("data-citation-copy")) {
       try {
@@ -123,7 +129,7 @@
         status.textContent = text().copyFailed;
       }
     } else {
-      const extensions = { apa: "txt", vancouver: "txt", bibtex: "bib", endnote: "enw" };
+      const extensions = { apa: "txt", vancouver: "txt", mdpi: "txt", bibtex: "bib", endnote: "enw" };
       const link = document.createElement("a");
       const url = URL.createObjectURL(new Blob([rendered[kind]], { type: "text/plain;charset=utf-8" }));
       link.href = url;
@@ -137,7 +143,7 @@
   });
   window.TrakCutCitation = { update };
   update({ language });
-  fetch("assets/citation.json?v=0.3.5-doi-24717437", { signal: AbortSignal.timeout(6000) })
+  fetch("assets/citation.json?v=0.3.5-authors-20261202", { signal: AbortSignal.timeout(6000) })
     .then(response => { if (!response.ok) throw new Error("Citation metadata unavailable"); return response.json(); })
     .then(value => { metadata = value; update({ version: runtimeVersion, language }); })
     .catch(() => { document.querySelector("#citationSummary").textContent = text().unavailable; });

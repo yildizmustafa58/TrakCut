@@ -4,11 +4,11 @@ type: software
 license: MIT
 title: "TrakCut: Restriction-site screening for SNP and indel PCR-RFLP"
 authors:
-  - family-names: Yildiz
-    given-names: Mustafa
-    affiliation: "Trakya University, Faculty of Medicine, Department of Biophysics"
   - family-names: Budak
     given-names: Metin
+    affiliation: "Trakya University, Faculty of Medicine, Department of Biophysics"
+  - family-names: Yildiz
+    given-names: Mustafa
     affiliation: "Trakya University, Faculty of Medicine, Department of Biophysics"
 version: "0.3.5"
 date-released: "2026-12-01"

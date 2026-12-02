@@ -1,7 +1,9 @@
 {
   "title": "TrakCut: Restriction-site screening for SNP and indel PCR-RFLP",
-  "familyName": "Yildiz",
-  "givenName": "Mustafa",
+  "authors": [
+    { "familyName": "Budak", "givenName": "Metin" },
+    { "familyName": "Yildiz", "givenName": "Mustafa" }
+  ],
   "year": "2026",
   "repository": "https://github.com/yildizmustafa58/TrakCut",
   "website": "https://trakcut.onrender.com/",
@@ -13,6 +15,7 @@
   },
   "previousArchives": [{
     "version": "0.3.4",
+    "authors": [{ "familyName": "Yildiz", "givenName": "Mustafa" }],
     "doi": "10.5281/zenodo.24710925",
     "publisher": "Zenodo",
     "commit": "e4a1f850ebcec42c8c413d43e570646a07490270"
