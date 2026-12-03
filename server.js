@@ -48,6 +48,12 @@ const geneSummaryBaseUrl = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esumma
 const trustedUpdateOwner = "yildizmustafa58";
 const trustedUpdateRepository = "TrakCut";
 const productionHost = "trakcut.onrender.com";
+const additionalPublicHosts = readPublicHosts(process.env.TRAKCUT_PUBLIC_HOSTS);
+const publicHosts = new Set([productionHost, ...additionalPublicHosts]);
+const trustLoopbackProxy = String(process.env.TRAKCUT_TRUST_PROXY || "").trim().toLowerCase() === "loopback";
+const proxyConfigurationProvided = process.env.TRAKCUT_PUBLIC_HOSTS !== undefined ||
+  process.env.TRAKCUT_TRUST_PROXY !== undefined;
+const loopbackProxyPeers = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const rebaseRefreshPath = "/api/rebase/refresh";
 const securityTxtPath = "/.well-known/security.txt";
 const bundledEnzymeCachePath = path.join(root, "assets", "rebase-enzymes.json");
@@ -143,7 +149,33 @@ const contentSecurityPolicy = [
   "connect-src 'self'",
 ].join("; ");
 
+function readPublicHosts(value) {
+  const hosts = new Set();
+  String(value || "").split(",").forEach((entry, index) => {
+    const hostname = entry.trim().toLowerCase();
+    if (!hostname) return;
+    const validLabels = hostname.length <= 253 && hostname.split(".").every((label) =>
+      /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label));
+    // Local listener names and IP literals must keep their existing HTTP rules.
+    if (!validLabels || hostname === "localhost" || net.isIP(hostname)) {
+      // Do not echo an invalid value: it may contain credentials or control characters.
+      console.warn(`[TrakCut] Ignoring invalid TRAKCUT_PUBLIC_HOSTS entry ${index + 1}; use a DNS hostname without a scheme, port, path or wildcard.`);
+      return;
+    }
+    hosts.add(hostname);
+  });
+  return hosts;
+}
+
 function clientAddress(request) {
+  if (trustLoopbackProxy && loopbackProxyPeers.has(request.socket?.remoteAddress)) {
+    const forwardedFor = request.headers?.["x-forwarded-for"];
+    if (typeof forwardedFor === "string") {
+      const forwardedAddress = forwardedFor.split(",").at(-1).trim();
+      if (net.isIP(forwardedAddress)) return forwardedAddress;
+    }
+    return request.socket.remoteAddress;
+  }
   const headerName = String(process.env.TRAKCUT_TRUSTED_CLIENT_IP_HEADER || "").trim().toLowerCase();
   const cloudflareRay = request.headers?.["cf-ray"];
   const requestCameThroughCloudflare = typeof cloudflareRay === "string" &&
@@ -209,14 +241,17 @@ function isAllowedHostHeader(hostHeader, localPort) {
     const requestedPort = parsed.port ? Number(parsed.port) : 80;
     return Number.isInteger(localPort) && requestedPort === localPort;
   }
-  return hostname === productionHost && !parsed.port;
+  // Keep Render's existing acceptance rules; new hosts require an exact bare name.
+  // Checking the original value also rejects an explicit :80, which URL normalizes away.
+  return (hostname === productionHost && !parsed.port) ||
+    (additionalPublicHosts.has(hostname) && hostHeader.toLowerCase() === hostname);
 }
 
 function requestOrigin(request) {
   // The Host allowlist has already been checked. Never infer the scheme from
   // a client-supplied forwarding header.
   const host = new URL(`http://${request.headers.host}`).host;
-  return `${host === productionHost ? "https" : "http"}://${host}`;
+  return `${publicHosts.has(host) ? "https" : "http"}://${host}`;
 }
 
 function isAllowedRefreshRequest(request) {
@@ -543,7 +578,8 @@ function serveSecurityTxt(request, response) {
     `Expires: ${contact.expires}`,
     "Preferred-Languages: tr, en",
   ];
-  if (origin === `https://${productionHost}`) lines.push(`Canonical: ${origin}${securityTxtPath}`);
+  // requestOrigin only assigns HTTPS to an allowed public hostname.
+  if (origin.startsWith("https://")) lines.push(`Canonical: ${origin}${securityTxtPath}`);
   sendBody(request, response, 200, {
     ...securityHeaders,
     "Content-Type": "text/plain; charset=utf-8",
@@ -2287,6 +2323,10 @@ function startServer(options = {}) {
       server.off("error", onError);
       const address = server.address();
       const activePort = typeof address === "object" && address ? address.port : port;
+      // Preserve the existing startup output unless the new configuration is opted in.
+      if (proxyConfigurationProvided) {
+        console.log(`[TrakCut] Public hosts: ${[...publicHosts].join(", ")}; loopback proxy trust: ${trustLoopbackProxy ? "on" : "off"}.`);
+      }
       resolve({
         server,
         host,
@@ -2334,6 +2374,7 @@ module.exports = {
   clientAddress,
   normalizeRateLimitAddress,
   isAllowedHostHeader,
+  requestOrigin,
   tryAcquireRemoteRequest,
   releaseRemoteRequest,
   getCached,

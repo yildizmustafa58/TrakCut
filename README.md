@@ -114,6 +114,8 @@ release/TrakCut-Setup-0.3.5.exe
 
 ## GitHub + Render Deployment
 
+For an opt-in Windows PC deployment under an additional public domain, see the [Windows server guide (NSSM + Caddy)](deploy/windows-server/README.md). Existing Render settings remain unchanged.
+
 Upload the contents of the web package to the root of a GitHub repository:
 
 ```text
