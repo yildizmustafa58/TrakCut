@@ -1342,6 +1342,7 @@ function renderAnalysisStatus() {
     : params;
   setStatus(t(key, values), tone);
   snpInput.setAttribute("aria-invalid", String(tone === "error"));
+  resizeSnpInput();
   const retryable = tone === "error" && ["liveDataUnavailable", "upstreamBusy", "referenceMismatch"].includes(key);
   statusLine.classList.toggle("status-not-found", tone === "error" && key === "variantNotFound");
   statusLine.classList.toggle("status-retryable", retryable);
@@ -1438,9 +1439,10 @@ function resizeSnpInput() {
   const shouldGrow = snpInput.value.length <= SNP_INPUT_AUTOGROW_CHAR_LIMIT;
   snpInput.style.height = "44px";
   const maxAutoHeight = shouldGrow ? 180 : 96;
-  const nextHeight = Math.min(maxAutoHeight, Math.max(44, snpInput.scrollHeight));
+  const borderHeight = snpInput.offsetHeight - snpInput.clientHeight;
+  const nextHeight = Math.min(maxAutoHeight, Math.max(44, snpInput.scrollHeight + borderHeight));
   snpInput.style.height = `${nextHeight}px`;
-  snpInput.style.overflowY = snpInput.scrollHeight > maxAutoHeight ? "auto" : "hidden";
+  snpInput.style.overflowY = snpInput.scrollHeight > snpInput.clientHeight ? "auto" : "hidden";
 }
 
 async function ensureEnzymeCatalog(enzymeSet) {
@@ -4980,5 +4982,9 @@ applyLanguage();
 const siteDataReady = loadSiteData();
 window.setTimeout(() => refreshEnzymeCatalogInBackground(), 350);
 initializeFromUrl();
-document.fonts?.ready.then(() => { if (currentState) drawGel(currentState); });
+window.addEventListener("resize", resizeSnpInput);
+document.fonts?.ready.then(() => {
+  resizeSnpInput();
+  if (currentState) drawGel(currentState);
+});
 

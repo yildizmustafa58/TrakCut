@@ -416,14 +416,20 @@ button:disabled {
 }
 
 .input-label-row {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
   color: var(--muted);
 }
 
 .input-label-row label {
-  display: inline;
+  display: block;
+  min-width: 0;
+}
+
+.input-label-row .input-help-toggle {
+  flex-shrink: 0;
 }
 
 .query-row {
@@ -456,6 +462,14 @@ textarea {
   font-family: var(--font-mono);
   font-variant-ligatures: none;
   overflow-y: hidden;
+}
+
+#snpInput {
+  min-width: 0;
+}
+
+#snpInput::placeholder {
+  font-family: var(--font-ui);
 }
 
 #snpInput[aria-invalid="true"] {
