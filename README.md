@@ -245,10 +245,10 @@ The HMAC authenticates the recorded JSON to a holder of the same secret; it is n
 
 ## Contact
 
-Mustafa Yildiz  
 YıldızLab  
 Trakya University, Faculty of Medicine, Department of Biophysics  
 22030 AD Merkez/Edirne, Turkiye  
+trakcut@trakya.edu.tr  
 
 To publish a contact, set `TRAKCUT_PUBLIC_CONTACT` in the hosting environment to an approved, maintained institutional address. Set `TRAKCUT_SECURITY_EXPIRES` to an actual UTC expiry in `YYYY-MM-DDTHH:MM:SSZ` format, no more than 365 days in the future, and renew it before expiry. With valid values the HTTPS host serves [RFC 9116](https://www.rfc-editor.org/rfc/rfc9116.html) `/.well-known/security.txt` with `Contact`, `Expires`, `Preferred-Languages`, and a production `Canonical` URL. The page does not publish a personal address by default; the security endpoint returns 404 until these settings are valid. Do not use an unmonitored placeholder address.
 

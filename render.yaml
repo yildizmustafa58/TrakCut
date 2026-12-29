@@ -12,3 +12,5 @@ services:
         value: cf-connecting-ip
       - key: TRAKCUT_REBASE_PINNED
         value: "1"
+      - key: TRAKCUT_PUBLIC_CONTACT
+        value: trakcut@trakya.edu.tr
