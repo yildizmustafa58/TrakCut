@@ -191,7 +191,7 @@ const EMPTY_INPUT_MESSAGE = "SNP dizisi veya rsID girin.";
 const INVALID_INPUT_MESSAGE = "Geçerli bir rsID ya da SNP dizisi girilmedi; analiz yapılamadı. SNP dizisi giriyorsanız polimorfik bazı [A/B] şeklinde belirtmelisiniz.";
 const SUPPORTED_LANGUAGES = ["tr", "en"];
 const TRAKCUT_OWNER = Object.freeze({
-  owner: "Mustafa Yildiz",
+  owner: "YıldızLab",
   publisher: "YıldızLab",
   copyright: "Copyright © 2026 Mustafa Yildiz and Metin Budak. Released under the MIT License.",
 });
@@ -378,7 +378,7 @@ const translations = {
     aboutOwner: "Sahip",
     aboutPublisher: "Yayımcı",
     aboutCopyright: "Telif",
-    aboutOwnerValue: "Mustafa Yıldız",
+    aboutOwnerValue: "YıldızLab",
     aboutPublisherValue: "YıldızLab",
     aboutCopyrightValue: "© 2026 Mustafa Yıldız ve Metin Budak. MIT Lisansı ile yayımlanmıştır.",
     aboutOk: "Tamam",
@@ -476,7 +476,6 @@ const translations = {
     contactEyebrow: "İletişim",
     contactTitle: "Hata bildirimi ve destek",
     contactBody: "Hatalar, veri sorunları veya ek özellik istekleri için iletişime geçebilirsiniz.",
-    contactName: "Mustafa Yıldız",
     contactPublisher: "YıldızLab",
     contactAffiliation: "Trakya Üniversitesi Tıp Fakültesi, Biyofizik Anabilim Dalı",
     contactAddress: "22030 AD Merkez/Edirne",
@@ -657,7 +656,7 @@ const translations = {
     aboutOwner: "Owner",
     aboutPublisher: "Publisher",
     aboutCopyright: "Copyright",
-    aboutOwnerValue: "Mustafa Yildiz",
+    aboutOwnerValue: "YıldızLab",
     aboutPublisherValue: "YıldızLab",
     aboutCopyrightValue: "© 2026 Mustafa Yildiz and Metin Budak. Released under the MIT License.",
     aboutOk: "OK",
@@ -755,7 +754,6 @@ const translations = {
     contactEyebrow: "Contact",
     contactTitle: "Feedback and support",
     contactBody: "For error reports, data issues, or additional feature requests, please get in touch.",
-    contactName: "Mustafa Yildiz",
     contactPublisher: "YıldızLab",
     contactAffiliation: "Trakya University Faculty of Medicine, Department of Biophysics",
     contactAddress: "22030 AD Merkez/Edirne, Turkey",
@@ -887,7 +885,6 @@ function applyLanguage() {
   setText("#contactEyebrow", t("contactEyebrow"));
   setText("#contactTitle", t("contactTitle"));
   setText("#contactBody", t("contactBody"));
-  setText("#contactName", t("contactName"));
   setText("#contactPublisher", t("contactPublisher"));
   setText("#contactAffiliation", t("contactAffiliation"));
   setText("#contactAddress", t("contactAddress"));

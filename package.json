@@ -10,7 +10,8 @@
   },
   "maintainers": [
     {
-      "name": "Mustafa Yildiz"
+      "name": "YıldızLab",
+      "email": "trakcut@trakya.edu.tr"
     }
   ],
   "copyright": "Copyright © 2026 Mustafa Yildiz and Metin Budak. Released under the MIT License.",
@@ -65,7 +66,7 @@
     "win": {
       "target": "nsis",
       "icon": "assets/trackcut.ico",
-      "legalTrademarks": "TrakCut is developed and maintained by Mustafa Yildiz.",
+      "legalTrademarks": "TrakCut is developed and maintained by YıldızLab.",
       "forceCodeSigning": true
     },
     "linux": {
@@ -108,9 +109,9 @@
       "author": {
         "name": "YıldızLab"
       },
-      "maintainer": "Mustafa Yildiz",
+      "maintainer": "YıldızLab <trakcut@trakya.edu.tr>",
       "trakcut": {
-        "owner": "Mustafa Yildiz",
+        "owner": "YıldızLab",
         "publisher": "YıldızLab",
         "updateManifestUrl": ""
       }
